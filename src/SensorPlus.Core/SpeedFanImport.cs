@@ -127,14 +127,12 @@ public static partial class SpeedFanImport
     /// Names, hidden entries, offsets, changed thresholds, and above all the numbers: a sensor keeps the number it had in
     /// SpeedFan, so skins do not have to be touched. The other sensors take the numbers left free.
     /// </summary>
-    public static void Apply(Result result, Settings settings, IReadOnlyList<Reading> readings)
+    /// <param name="numbers">False: names, offsets and thresholds only, every number stays as it is now.</param>
+    public static void Apply(Result result, Settings settings, IReadOnlyList<Reading> readings, bool numbers)
     {
-        foreach (SensorKind kind in result.Lines.Where(l => l.Match != null).Select(l => l.Entry.Kind).Distinct().ToList())
+        if (numbers)
         {
-            foreach (Reading r in readings.Where(r => r.Kind == kind))
-            {
-                settings.Sensors[r.Id].Slot = null;
-            }
+            FreeNumbers(result, settings, readings);
         }
         foreach (Line l in result.Lines)
         {
@@ -155,9 +153,37 @@ public static partial class SpeedFanImport
                 c.Wanted = wanted;
                 c.Warning = warning;
             }
-            c.NoSlot = e.Index >= SpeedFanLayout.Slots;
-            c.Slot = c.NoSlot ? null : e.Index;
+            if (numbers)
+            {
+                c.NoSlot = e.Index >= SpeedFanLayout.Slots;
+                c.Slot = c.NoSlot ? null : e.Index;
+                c.SlotByHand = true;
+            }
         }
         Defaults.AssignSlots(settings, readings);
+    }
+
+    private static void FreeNumbers(Result result, Settings settings, IReadOnlyList<Reading> readings)
+    {
+        HashSet<SensorKind> kinds = result.Lines.Where(l => l.Match != null).Select(l => l.Entry.Kind).ToHashSet();
+        foreach (Reading r in readings.Where(r => kinds.Contains(r.Kind)))
+        {
+            settings.Sensors[r.Id].Slot = null;
+        }
+    }
+
+    /// <summary>What would change, tried on a copy: sensor, number now, number after. Only the ones that move.</summary>
+    public static IReadOnlyList<(Reading Sensor, int Now, int? After)> Moves(Result result, Settings settings, IReadOnlyList<Reading> readings)
+    {
+        var copy = new Settings { SlotRules = settings.SlotRules };
+        foreach ((string id, SensorConfig c) in settings.Sensors)
+        {
+            copy.Sensors[id] = new SensorConfig { Id = id, Slot = c.Slot, NoSlot = c.NoSlot, SlotByHand = c.SlotByHand };
+        }
+        Apply(result, copy, readings, true);
+        return readings
+            .Where(r => settings.Sensors[r.Id].Slot is { } now && copy.Sensors[r.Id].Slot != now)
+            .Select(r => (r, settings.Sensors[r.Id].Slot!.Value, copy.Sensors[r.Id].Slot))
+            .OrderBy(m => m.Item2).ToList();
     }
 }

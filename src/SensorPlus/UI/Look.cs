@@ -54,14 +54,11 @@ internal static class Look
         {
             return L.T("Disco", "Disk");
         }
-        foreach (string maker in new[] { "NVIDIA GeForce ", "NVIDIA ", "AMD ", "Intel ", "ASUS " })
+        if (s.Raw.Class == HardwareClass.Gpu && s.Name == Names.ShortHardware(hardware))
         {
-            if (hardware.StartsWith(maker, StringComparison.OrdinalIgnoreCase))
-            {
-                return hardware[maker.Length..];
-            }
+            return L.T("Scheda video", "Graphics card");
         }
-        return hardware;
+        return Names.ShortHardware(hardware);
     }
 
     public static string Number(double? v, SensorKind kind, string unit)

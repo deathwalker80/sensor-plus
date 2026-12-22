@@ -13,13 +13,17 @@ internal sealed class SettingsPage : IPage
     private readonly MainWindow _window;
     private readonly Settings _settings;
     private readonly TextBlock _importOutcome = Look.Text("", "dim", true);
+    private readonly StackPanel _importChoice = new() { Spacing = 8, IsVisible = false };
     private readonly TextBlock _reportOutcome = Look.Text("", "dim", true);
     private readonly TextBlock _startOutcome = Look.Text("", null, true);
 
     public Control View { get; }
 
-    /// <summary>For the preview tool, where Windows cannot be asked.</summary>
-    internal static bool? PreviewDriver { get; set; }
+    /// <summary>Set by the preview tool, where Windows cannot be asked.</summary>
+    internal static bool Preview { get; set; }
+
+    private readonly TextBlock _driverText = Look.Text("", null, true);
+    private readonly StackPanel _driverMissing;
 
     public SettingsPage(MainWindow window, Settings settings)
     {
@@ -30,25 +34,20 @@ internal sealed class SettingsPage : IPage
         _importOutcome.IsVisible = false;
         _reportOutcome.IsVisible = false;
 
-        bool driver = PreviewDriver ?? (OperatingSystem.IsWindows() && LhmSource.DriverInstalled);
-        TextBlock driverText = Look.Text(driver
-            ? L.T("PawnIO installato.", "PawnIO installed.")
-            : L.T("PawnIO non installato: senza, CPU, ventole e tensioni non si leggono.", "PawnIO not installed: without it CPU, fans and voltages cannot be read."), null, true);
-        driverText.Foreground = driver ? Look.Good : Look.Warn;
-        StackPanel driverCard = Look.Column(10, Look.Text(L.T("Driver", "Driver"), "h2"), driverText);
-        if (!driver)
-        {
-            driverCard.Children.Add(Look.Text(L.T("Lo scarica winget, in una finestra che vedi. Alla fine riavvia Sensor Plus.",
-                "winget downloads it, in a window you can see. Restart Sensor Plus at the end."), "dim", true));
-            driverCard.Children.Add(Look.Buttons(Look.Button(L.T("Installa PawnIO", "Install PawnIO"), WindowsTools.InstallDriver, "primary")));
-        }
+        _driverMissing = Look.Column(10,
+            Look.Text(L.T("Lo scarica winget, in una finestra che vedi. Appena il driver risponde i sensori compaiono da soli.",
+                "winget downloads it, in a window you can see. The sensors appear by themselves as soon as the driver answers."), "dim", true),
+            Look.Buttons(Look.Button(L.T("Installa PawnIO", "Install PawnIO"), WindowsTools.InstallDriver, "primary")));
+        _driverText.Text = L.T("Controllo in corso...", "Checking...");
+        _driverMissing.IsVisible = false;
+        StackPanel driverCard = Look.Column(10, Look.Text("Driver", "h2"), _driverText, _driverMissing);
 
         StackPanel importCard = Look.Column(10, Look.Text(L.T("Importa da SpeedFan", "Import from SpeedFan"), "h2"),
-            Look.Text(L.T("Riprende nomi, sensori nascosti, correzioni e numeri di dischi e scheda NVIDIA. Le soglie si importano solo se diverse da 40 e 50, i valori di fabbrica di SpeedFan.",
-                "Takes names, hidden sensors, offsets and numbers of disks and NVIDIA card. Thresholds are imported only if different from 40 and 50, SpeedFan's factory values."), "dim", true),
+            Look.Text(L.T("Riprende nomi, sensori nascosti e correzioni di dischi e scheda NVIDIA. I numeri già in uso cambiano solo se lo confermi. Le soglie si importano solo se diverse da 40 e 50, i valori di fabbrica di SpeedFan.",
+                "Takes names, hidden sensors and offsets of disks and NVIDIA card. Numbers in use change only if you confirm. Thresholds are imported only if different from 40 and 50, SpeedFan's factory values."), "dim", true),
             Look.Buttons(Look.Button(L.T("Importa", "Import"), ImportDefault, "primary"),
                 Look.Button(L.T("Scegli il file", "Choose the file"), ImportChosen)),
-            _importOutcome);
+            _importOutcome, _importChoice);
 
         var interval = new ComboBox { Width = 130, HorizontalAlignment = HorizontalAlignment.Left };
         for (int i = Settings.MinInterval; i <= Settings.MaxInterval; i++)
@@ -67,7 +66,7 @@ internal sealed class SettingsPage : IPage
             Look.Text(L.T("Usano lo stesso collegamento dei programmi per le luci RGB: se qualcosa si comporta male, togli la spunta.",
                 "They share a bus with the programs for RGB lights: if something misbehaves, clear the box."), "dim", true));
 
-        bool starts = PreviewDriver == null && WindowsTools.StartsWithWindows();
+        bool starts = !Preview && WindowsTools.StartsWithWindows();
         CheckBox start = null!;
         bool reverting = false;
         start = Look.Check(L.T("Avvia con Windows, già ridotto vicino all'orologio", "Start with Windows, already near the clock"), starts, on =>
@@ -159,12 +158,58 @@ internal sealed class SettingsPage : IPage
                 Outcome(_importOutcome, L.T("In questo file non ci sono sensori di SpeedFan.", "There are no SpeedFan sensors in this file."), false);
                 return;
             }
-            _window.Engine.Change(s => SpeedFanImport.Apply(r, s, readings));
+            IReadOnlyList<(Reading Sensor, int Now, int? After)> moves = SpeedFanImport.Moves(r, _settings, readings);
+            if (moves.Count > 0)
+            {
+                AskNumbers(r, readings, moves);
+                return;
+            }
+            Finish(r, readings, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Outcome(_importOutcome, e.Message, false);
+        }
+    }
+
+    /// <summary>A skin points to a number: before moving numbers in use, the user sees which and decides.</summary>
+    private void AskNumbers(SpeedFanImport.Result r, IReadOnlyList<Reading> readings, IReadOnlyList<(Reading Sensor, int Now, int? After)> moves)
+    {
+        const int shown = 6;
+        string list = string.Join("\n", moves.Take(shown).Select(m => Name(m.Sensor) + ": " + m.Now.ToString(CultureInfo.InvariantCulture)
+            + " → " + (m.After?.ToString(CultureInfo.InvariantCulture) ?? L.T("nessuno", "none"))));
+        if (moves.Count > shown)
+        {
+            list += "\n" + L.T($"e altri {moves.Count - shown}", $"and {moves.Count - shown} more");
+        }
+        Outcome(_importOutcome, L.T($"Coi numeri di SpeedFan cambiano {moves.Count} numeri già in uso, e le skin che li usano leggeranno altri sensori:",
+            $"With SpeedFan's numbers {moves.Count} numbers already in use change, and skins using them will read other sensors:") + "\n" + list, false);
+        _importChoice.Children.Clear();
+        _importChoice.Children.Add(Look.Buttons(
+            Look.Button(L.T("Solo i nomi, numeri fermi", "Names only, keep the numbers"), () => Finish(r, readings, false), "primary"),
+            Look.Button(L.T("Nomi e numeri", "Names and numbers"), () => Finish(r, readings, true)),
+            Look.Button(L.T("Annulla", "Cancel"), () =>
+            {
+                _importChoice.IsVisible = false;
+                Outcome(_importOutcome, L.T("Importazione annullata: non è cambiato niente.", "Import cancelled: nothing changed."), true);
+            })));
+        _importChoice.IsVisible = true;
+    }
+
+    private string Name(Reading r) => _settings.Sensors[r.Id].Alias is { Length: > 0 } alias ? alias : Names.Default(r);
+
+    internal void Finish(SpeedFanImport.Result r, IReadOnlyList<Reading> readings, bool numbers)
+    {
+        try
+        {
+            _importChoice.IsVisible = false;
+            _window.Engine.Change(s => SpeedFanImport.Apply(r, s, readings, numbers));
             string text = L.T($"Importati {r.Matched} sensori su {r.Lines.Count}.", $"Imported {r.Matched} sensors out of {r.Lines.Count}.");
             foreach (SpeedFanImport.Line l in r.Lines)
             {
                 text += "\n" + l.Entry.Name + " → " + (l.Match is { } m
-                    ? m.Hardware + L.T(", numero ", ", number ") + l.Entry.Index.ToString(CultureInfo.InvariantCulture)
+                    ? m.Hardware + L.T(", numero ", ", number ")
+                        + (_settings.Sensors[m.Id].Slot?.ToString(CultureInfo.InvariantCulture) ?? L.T("nessuno", "none"))
                     : L.T("non riconosciuto, da rinominare a mano", "not recognised, to be renamed by hand"));
             }
             Outcome(_importOutcome, text, r.Matched == r.Lines.Count);
@@ -204,5 +249,11 @@ internal sealed class SettingsPage : IPage
 
     public void Display(Snapshot s)
     {
+        _driverText.Text = s.DriverReady
+            ? L.T("PawnIO risponde.", "PawnIO answers.")
+            : L.T("PawnIO non risponde: senza, CPU, scheda madre, ventole e tensioni non si leggono.",
+                "PawnIO does not answer: without it CPU, motherboard, fans and voltages cannot be read.");
+        _driverText.Foreground = s.DriverReady ? Look.Good : Look.Warn;
+        _driverMissing.IsVisible = !s.DriverReady;
     }
 }

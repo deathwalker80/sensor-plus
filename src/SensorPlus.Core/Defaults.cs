@@ -12,6 +12,13 @@ public static class Defaults
             || r.Name.Contains("Resolution", StringComparison.OrdinalIgnoreCase)
             || r.Name.Contains("Distance to TjMax", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// More sensors of a part that already has its main one ("#1", "#2"...): a PC with many disks would fill the 32
+    /// places of SpeedFan's format with them.
+    /// </summary>
+    public static bool IsSecondary(Reading r) =>
+        r.Kind == SensorKind.Temperature && r.Class is (HardwareClass.Storage or HardwareClass.Gpu) && r.Name.Contains('#');
+
     public static SensorConfig For(Reading r, int order)
     {
         (double? wanted, double? warning) = Thresholds(r);
@@ -20,7 +27,7 @@ public static class Defaults
             Id = r.Id,
             Order = order,
             Hidden = IsLimit(r),
-            NoSlot = IsLimit(r),
+            NoSlot = IsLimit(r) || IsSecondary(r),
             Wanted = wanted,
             Warning = warning,
         };
@@ -44,6 +51,13 @@ public static class Defaults
         };
     }
 
+    /// <summary>Graphics inside the CPU: AMD calls it "Radeon(TM) Graphics", Intel "UHD", "HD" or "Iris".</summary>
+    private static bool IsIntegrated(string gpu) =>
+        gpu.EndsWith("Graphics", StringComparison.OrdinalIgnoreCase)
+        || gpu.Contains(" UHD ", StringComparison.OrdinalIgnoreCase)
+        || gpu.Contains(" HD Graphics ", StringComparison.OrdinalIgnoreCase)
+        || gpu.Contains(" Iris", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>First choice for the big tiles: CPU, GPU, then fans that are turning and disks, up to six.</summary>
     public static IReadOnlyList<Reading> Pins(IReadOnlyList<Reading> all)
     {
@@ -55,12 +69,14 @@ public static class Defaults
                 pins.Add(r);
             }
         }
+        // of a disk only the main temperature, not the sensors "#1", "#2" it also has
         IEnumerable<Reading> Temps(HardwareClass c) =>
-            all.Where(r => r.Class == c && r.Kind == SensorKind.Temperature && r.Value.HasValue && !IsLimit(r));
+            all.Where(r => r.Class == c && r.Kind == SensorKind.Temperature && r.Value.HasValue && !IsLimit(r)
+                && (c != HardwareClass.Storage || r.Name == "Temperature"));
 
         Add(Temps(HardwareClass.Cpu).FirstOrDefault(r => r.Name.Contains("Tctl/Tdie") || r.Name.Contains("Package"))
             ?? Temps(HardwareClass.Cpu).FirstOrDefault());
-        Add(Temps(HardwareClass.Gpu).FirstOrDefault());
+        Add(Temps(HardwareClass.Gpu).OrderBy(r => IsIntegrated(r.Hardware)).FirstOrDefault());
         foreach (Reading r in all.Where(r => r.Kind == SensorKind.Fan && r.Value > 0 && r.Class == HardwareClass.Motherboard).Take(2))
         {
             Add(r);
@@ -78,6 +94,21 @@ public static class Defaults
     public static bool AssignSlots(Settings settings, IReadOnlyList<Reading> all)
     {
         bool changed = false;
+        if (settings.SlotRules < 2)
+        {
+            // places given by the first builds to secondary sensors are freed; every other number stays where it is
+            foreach (Reading r in all.Where(IsSecondary))
+            {
+                SensorConfig c = settings.Sensors[r.Id];
+                if (!c.SlotByHand)
+                {
+                    c.Slot = null;
+                    c.NoSlot = true;
+                }
+            }
+            settings.SlotRules = 2;
+            changed = true;
+        }
         foreach (SensorKind kind in new[] { SensorKind.Temperature, SensorKind.Fan, SensorKind.Voltage })
         {
             var ids = all.Where(r => r.Kind == kind).Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -90,7 +121,8 @@ public static class Defaults
             foreach (Reading r in all.Where(r => r.Kind == kind))
             {
                 SensorConfig c = settings.Sensors[r.Id];
-                if (c.Slot.HasValue || c.NoSlot)
+                // no value yet (probe not connected): no place taken until it has one
+                if (c.Slot.HasValue || c.NoSlot || !r.Value.HasValue)
                 {
                     continue;
                 }

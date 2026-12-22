@@ -11,7 +11,7 @@ public enum BlockState
 }
 
 public sealed record Snapshot(IReadOnlyList<SensorState> Sensors, DateTime Time, BlockState SpeedFan, BlockState Plugin,
-    string? Problem);
+    string? Problem, bool DriverReady = true);
 
 /// <summary>Reads on its own thread, applies the user's choices, publishes the two blocks, tells who listens.</summary>
 public sealed class Engine : IDisposable
@@ -120,12 +120,15 @@ public sealed class Engine : IDisposable
         {
             LastReadings = readings;
             Learn(readings);
-            List<SensorState> states = readings.Select(Apply).ToList();
+            HashSet<(string, SensorKind, string)> others = readings.Where(r => !IsEc(r))
+                .Select(r => (r.Hardware, r.Kind, r.Name)).ToHashSet();
+            List<SensorState> states = readings
+                .Select(r => Apply(r, IsEc(r) && others.Contains((r.Hardware, r.Kind, r.Name)))).ToList();
             BlockState sf = Publish(ref _speedFan, _settings.SpeedFanBlock, SpeedFanLayout.MapName, SpeedFanLayout.Size, -1,
                 () => SpeedFanLayout.Build(states));
             BlockState pl = Publish(ref _plugin, _settings.PluginBlock, PluginLayout.MapName, PluginLayout.Size,
                 PluginLayout.SequenceAt, () => PluginLayout.Build(states, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem);
+            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady);
         }
         Updated?.Invoke(snapshot);
         return snapshot;
@@ -144,14 +147,23 @@ public sealed class Engine : IDisposable
             }
         }
         changed |= Defaults.AssignSlots(_settings, readings);
-        if (!_settings.PinsChosen && readings.Any(r => r.Value.HasValue))
+        // chosen again when the driver starts to answer: without it the CPU and the fans could not be proposed
+        string basis = "2 " + (_source.DriverReady ? "driver" : "no driver");
+        if (_settings.PinsBasis != basis && readings.Any(r => r.Value.HasValue))
         {
-            foreach (Reading r in Defaults.Pins(readings))
+            IReadOnlyList<Reading> pins = Defaults.Pins(readings);
+            if (!_settings.PinsByHand)
             {
-                _settings.Sensors[r.Id].Pinned = true;
-                _settings.TraySensor ??= r.Id;
+                foreach (SensorConfig c in _settings.Sensors.Values)
+                {
+                    c.Pinned = pins.Any(r => r.Id.Equals(c.Id, StringComparison.OrdinalIgnoreCase));
+                }
             }
-            _settings.PinsChosen = true;
+            if (!_settings.TrayByHand)
+            {
+                _settings.TraySensor = pins.FirstOrDefault()?.Id;
+            }
+            _settings.PinsBasis = basis;
             changed = true;
         }
         if (changed)
@@ -160,7 +172,10 @@ public sealed class Engine : IDisposable
         }
     }
 
-    private SensorState Apply(Reading r)
+    /// <summary>The embedded controller of ASUS boards, beside the monitoring chip.</summary>
+    private static bool IsEc(Reading r) => r.Id.StartsWith("/lpc/ec/", StringComparison.OrdinalIgnoreCase);
+
+    private SensorState Apply(Reading r, bool sameName)
     {
         SensorConfig c = _settings.Sensors[r.Id];
         double? value = r.Value is { } v && double.IsFinite(v) ? v + c.Offset : null;
@@ -179,6 +194,7 @@ public sealed class Engine : IDisposable
         {
             Raw = r,
             Config = c,
+            SameName = sameName,
             Value = value,
             Min = seen ? known!.Min + c.Offset : null,
             Max = seen ? known!.Max + c.Offset : null,

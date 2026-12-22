@@ -18,8 +18,18 @@ public sealed class Settings
     /// <summary>RAM modules are read over the SMBus, shared with RGB programs: off unless asked.</summary>
     public bool RamModules { get; set; }
 
+    /// <summary>Rules the automatic numbers were given with.</summary>
+    public int SlotRules { get; set; }
+
     public string? TraySensor { get; set; }
-    public bool PinsChosen { get; set; }
+
+    /// <summary>The user touched the tiles, or the value near the clock: the program does not choose them any more.</summary>
+    public bool PinsByHand { get; set; }
+    public bool TrayByHand { get; set; }
+
+    /// <summary>What the automatic choice was made from: when it changes, the choice is made again.</summary>
+    public string? PinsBasis { get; set; }
+
     public Dictionary<string, SensorConfig> Sensors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     [JsonIgnore]

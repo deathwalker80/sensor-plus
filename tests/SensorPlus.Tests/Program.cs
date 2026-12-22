@@ -39,6 +39,10 @@ string[] cfg =
     Check("factory limits: hidden and without number", s.Sensors.Where(x => x.Raw.Name == "Warning Temperature").All(x => x.Config is { Hidden: true, Slot: null }));
     Check("6 pins, CPU first", s.Sensors.Count(x => x.Config.Pinned) == 6 && settings.TraySensor == "/amdcpu/0/temperature/2");
 
+    Check("the graphics card before the one inside the CPU, one temperature per disk", settings.Sensors["/gpu-nvidia/0/temperature/0"].Pinned
+        && !settings.Sensors["/gpu-amd/0/temperature/0"].Pinned && settings.Sensors.Values.Count(c => c.Pinned && c.Id.EndsWith("/temperature/1")) == 0);
+    Check("second temperature of a disk: name of the disk", s.Sensors.First(x => x.Raw.Id == "/nvme/lexar-ssd-nm790-2tb/temperature/1").Name == "Lexar SSD NM790 2TB #1");
+
     var before = settings.Sensors.ToDictionary(x => x.Key, x => x.Value.Slot);
     Settings again = Settings.Load(file);
     Check("settings come back equal", again.Sensors.Count == settings.Sensors.Count && again.Sensors.All(x => x.Value.Slot == before[x.Key]));
@@ -75,7 +79,7 @@ string[] cfg =
     IReadOnlyList<SpeedFanImport.Entry> entries = SpeedFanImport.Parse(cfg);
     SpeedFanImport.Result r = SpeedFanImport.Match(entries, engine.LastReadings);
     Check("import: 6 entries, 4 recognised", entries.Count == 6 && r.Matched == 4);
-    engine.Change(x => SpeedFanImport.Apply(r, x, engine.LastReadings));
+    engine.Change(x => SpeedFanImport.Apply(r, x, engine.LastReadings, true));
     SensorConfig C(string id) => settings.Sensors[id];
     Check("import: numbers of SpeedFan kept", C("/gpu-nvidia/0/temperature/0").Slot == 0 && C("/ata/ct2000bx500ssd1/temperature/0").Slot == 1
         && C("/ata/samsung-ssd-870-qvo-8tb/temperature/0").Slot == 2 && C("/nvme/sabrent-rocket-4.0-1tb/temperature/0").Slot == 3);
@@ -93,6 +97,47 @@ string[] cfg =
             Console.WriteLine($"        {l.Entry.Index} {l.Entry.Name} -> {l.Match?.Hardware}");
         }
     }
+}
+
+{
+    // as on the first PC: numbers given by build 2, with the secondary sensors in, and a skin that uses 1 and 8
+    var settings = new Settings();
+    var engine = new Engine(new DemoSource(), settings, file);
+    engine.Tick();
+    var before = settings.Sensors.Values.Where(c => c.Slot.HasValue).ToDictionary(c => c.Id, c => c.Slot);
+    SensorConfig extra = settings.Sensors["/nvme/lexar-ssd-nm790-2tb/temperature/1"];
+    (extra.Slot, extra.NoSlot, settings.SlotRules) = (31, false, 0);
+    Snapshot s = engine.Tick();
+    Check("new rules: secondary sensor out, every other number still", extra.Slot == null && before.All(b => settings.Sensors[b.Key].Slot == b.Value));
+    string Name(string id) => s.Sensors.First(x => x.Raw.Id == id).Name;
+    Check("the two graphics cards have different names", Name("/gpu-nvidia/0/temperature/0") == "RTX 4090" && Name("/gpu-amd/0/temperature/0") == "Radeon Graphics"
+        && Name("/gpu-nvidia/0/temperature/2") == "RTX 4090 Hot Spot");
+    Check("the two \"Motherboard\" have different names", Name("/lpc/ec/temperature/2") == "Motherboard (EC)" && Name("/lpc/nct6701d/0/temperature/2") == "Motherboard");
+    SpeedFanImport.Result r = SpeedFanImport.Match(SpeedFanImport.Parse(cfg), engine.LastReadings);
+    Check("import: says which numbers would move, and moves none", SpeedFanImport.Moves(r, settings, engine.LastReadings).Count > 0
+        && before.All(b => settings.Sensors[b.Key].Slot == b.Value));
+    engine.Change(x => SpeedFanImport.Apply(r, x, engine.LastReadings, false));
+    Check("import of the names only: numbers still", before.All(b => settings.Sensors[b.Key].Slot == b.Value) && settings.Sensors["/gpu-nvidia/0/temperature/0"].Alias == "GPU");
+}
+
+{
+    // first start without the driver, as on the first PC: then PawnIO is installed
+    var source = new DemoSource { DriverReady = false };
+    var settings = new Settings();
+    var engine = new Engine(source, settings, file);
+    Snapshot s = engine.Tick();
+    Check("no driver: CPU without value, not 0", !s.DriverReady && s.Sensors.First(x => x.Raw.Id == "/amdcpu/0/temperature/2").Value == null);
+    Check("no driver: no empty tile", s.Sensors.Where(x => x.Config.Pinned).All(x => x.Value.HasValue) && settings.TraySensor == "/gpu-nvidia/0/temperature/0");
+    source.DriverReady = true;
+    engine.Tick();
+    Check("driver installed later: CPU and fans among the tiles", settings.Sensors["/amdcpu/0/temperature/2"].Pinned
+        && settings.TraySensor == "/amdcpu/0/temperature/2" && settings.Sensors.Values.Count(c => c.Pinned && c.Id.Contains("/fan/")) == 2);
+    engine.Change(x => (x.Sensors["/amdcpu/0/temperature/2"].Pinned, x.PinsByHand) = (false, true));
+    source.DriverReady = false;
+    engine.Tick();
+    source.DriverReady = true;
+    engine.Tick();
+    Check("tiles chosen by hand: left alone", !settings.Sensors["/amdcpu/0/temperature/2"].Pinned);
 }
 
 {

@@ -50,6 +50,7 @@ internal sealed class SensorsPage : IPage
     private readonly Dictionary<SensorKind, Button> _chips = [];
     private readonly Button _all;
     private readonly TextBlock _wait;
+    private readonly Border _driver;
     private readonly Dictionary<string, (TextBlock value, TextBlock name, History line, Border bar)> _tile = [];
     private Dictionary<string, Row> _rows = [];
     private string _signature = "";
@@ -130,8 +131,13 @@ internal sealed class SensorsPage : IPage
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
         body.Children.Add(card);
         body.Children.Add(_details.At(1));
+        var warning = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 14 };
+        warning.Children.Add(Look.Text(L.T("Il driver PawnIO non risponde: CPU, scheda madre, ventole e tensioni non si leggono.",
+            "The PawnIO driver does not answer: CPU, motherboard, fans and voltages cannot be read."), null, true));
+        warning.Children.Add(Look.Button(L.T("Installa PawnIO", "Install PawnIO"), WindowsTools.InstallDriver, "primary").At(1));
+        _driver = new Border { Classes = { "card" }, Padding = new Thickness(16, 8, 10, 8), BorderBrush = Look.Warn, Child = warning, IsVisible = false };
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 12, Margin = new Thickness(16) };
-        root.Children.Add(_tiles);
+        root.Children.Add(Look.Column(12, _driver, _tiles));
         root.Children.Add(tools.At(0, 1));
         root.Children.Add(body.At(0, 2));
         // on a low window the tiles give their chart up to leave room to the list
@@ -214,6 +220,7 @@ internal sealed class SensorsPage : IPage
 
     public void Display(Snapshot s)
     {
+        _driver.IsVisible = !s.DriverReady;
         Tiles(s);
         List<SensorState> shown = s.Sensors
             .Where(x => (_filter == null || x.Raw.Kind == _filter) && (_showHidden || !x.Config.Hidden))
@@ -222,11 +229,6 @@ internal sealed class SensorsPage : IPage
         if (s.Sensors.Count > 0)
         {
             _wait.Text = L.T("Nessun sensore di questo tipo.", "No sensor of this kind.");
-            if (!s.Sensors.Any(x => x.Raw.Class is HardwareClass.Cpu && x.Raw.Kind == SensorKind.Temperature && x.Value.HasValue))
-            {
-                _wait.Text += "\n" + L.T("CPU e scheda madre hanno bisogno del driver PawnIO: vedi Impostazioni.",
-                    "CPU and motherboard need the PawnIO driver: see Settings.");
-            }
         }
         string signature = string.Join('\n', shown.Select(x => x.Raw.Id + "|" + x.Name + "|" + x.Config.Hidden + "|" + x.Config.Slot + "|" + x.Config.Order));
         if (signature != _signature)
@@ -404,9 +406,13 @@ internal sealed class SensorsPage : IPage
             column.Children.Add(Labelled(L.T("Numero per le skin SpeedFan", "Number for SpeedFan skins"), PlaceBox(s)));
         }
         column.Children.Add(Look.Column(0,
-            Look.Check(L.T("In evidenza (massimo 6)", "Pinned (up to 6)"), c.Pinned, on => Set(x => x.Pinned = on)),
+            Look.Check(L.T("In evidenza (massimo 6)", "Pinned (up to 6)"), c.Pinned, on => _window.Engine.Change(x => (x.Sensors[id].Pinned, x.PinsByHand) = (on, true))),
             Look.Check(L.T("Valore vicino all'orologio", "Value near the clock"), _settings.TraySensor == id,
-                on => _window.Engine.Change(x => x.TraySensor = on ? id : x.TraySensor == id ? null : x.TraySensor)),
+                on => _window.Engine.Change(x =>
+                {
+                    x.TraySensor = on ? id : x.TraySensor == id ? null : x.TraySensor;
+                    x.TrayByHand = true;
+                })),
             Look.Check(L.T("Nascosto dall'elenco", "Hidden from the list"), c.Hidden, on => Set(x => x.Hidden = on))));
 
         Button up = Look.Button(L.T("Sposta su", "Move up"), () => Move(id, -1));
@@ -473,9 +479,11 @@ internal sealed class SensorsPage : IPage
                 {
                     other.Slot = me.Slot;
                     other.NoSlot = me.Slot == null;
+                    other.SlotByHand = true;
                 }
                 me.Slot = place;
                 me.NoSlot = place == null;
+                me.SlotByHand = true;
             });
         };
         return box;

@@ -57,6 +57,9 @@ public sealed class SensorConfig
     /// <summary>Set when the user took the sensor out of the block: it is not put back by itself.</summary>
     public bool NoSlot { get; set; }
 
+    /// <summary>The number was chosen by the user or came from SpeedFan: no automatic rule touches it.</summary>
+    public bool SlotByHand { get; set; }
+
     public bool Pinned { get; set; }
     public int Order { get; set; }
 }
@@ -72,8 +75,11 @@ public sealed class SensorState
 
     public string Name => string.IsNullOrWhiteSpace(Config.Alias) ? DefaultName : Config.Alias!;
 
-    /// <summary>The library calls the temperature of every disk "Temperature": here it takes the name of the disk.</summary>
-    public string DefaultName => Raw is { Class: HardwareClass.Storage, Name: "Temperature" } ? Raw.Hardware : Raw.Name;
+    /// <summary>The library calls the temperatures of every disk "Temperature", "Temperature #1"...: here they take the name of the disk.</summary>
+    public string DefaultName => Names.Default(Raw) + (SameName ? " (EC)" : "");
+
+    /// <summary>The motherboard has another sensor with this name, on its other chip.</summary>
+    public bool SameName { get; init; }
 
     public AlarmState Alarm
     {
@@ -92,12 +98,50 @@ public sealed class SensorState
     }
 }
 
+public static class Names
+{
+    /// <summary>"NVIDIA GeForce RTX 4090" -> "RTX 4090", "AMD Radeon(TM) Graphics" -> "Radeon Graphics".</summary>
+    public static string ShortHardware(string hardware)
+    {
+        string s = hardware.Replace("(TM)", "").Replace("(R)", "");
+        foreach (string maker in new[] { "NVIDIA GeForce ", "NVIDIA ", "AMD ", "Intel ", "ASUS " })
+        {
+            if (s.StartsWith(maker, StringComparison.OrdinalIgnoreCase))
+            {
+                return s[maker.Length..];
+            }
+        }
+        return s;
+    }
+
+    /// <summary>
+    /// The library calls every disk temperature "Temperature" and every graphics card "GPU Core": here they say which one.
+    /// </summary>
+    public static string Default(Reading r)
+    {
+        if (r.Class == HardwareClass.Storage
+            && (r.Name == "Temperature" || r.Name.StartsWith("Temperature #", StringComparison.Ordinal)))
+        {
+            return r.Hardware + r.Name["Temperature".Length..];
+        }
+        if (r.Class == HardwareClass.Gpu && r.Name.StartsWith("GPU ", StringComparison.Ordinal))
+        {
+            string card = ShortHardware(r.Hardware);
+            return r is { Kind: SensorKind.Temperature, Name: "GPU Core" } ? card : card + r.Name[3..];
+        }
+        return r.Name;
+    }
+}
+
 public interface ISensorSource : IDisposable
 {
     /// <summary>Slow: finds the hardware. Called once, off the UI thread.</summary>
     void Open();
 
     IReadOnlyList<Reading> Read();
+
+    /// <summary>False: the driver does not answer, CPU and motherboard cannot be read.</summary>
+    bool DriverReady { get; }
 
     string Report();
 }

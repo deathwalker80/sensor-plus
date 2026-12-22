@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using LibreHardwareMonitor.Hardware;
+using Microsoft.Win32.SafeHandles;
 
 namespace SensorPlus.Core;
 
@@ -7,10 +9,21 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
 {
     private Computer? _computer;
 
-    public static bool DriverInstalled => LibreHardwareMonitor.PawnIo.PawnIo.IsInstalled;
+    public bool DriverReady { get; private set; }
+
+    /// <summary>Asked to the driver itself: installed but stopped is as good as missing.</summary>
+    public static bool DriverAnswers()
+    {
+        using SafeFileHandle h = CreateFileW(@"\\?\GLOBALROOT\Device\PawnIO", 0xC0000000, 3, IntPtr.Zero, 3, 0x80, IntPtr.Zero);
+        return !h.IsInvalid;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint how, uint flags, IntPtr template);
 
     public void Open()
     {
+        DriverReady = DriverAnswers();
         _computer = new Computer
         {
             IsCpuEnabled = true,
@@ -28,6 +41,12 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
 
     public IReadOnlyList<Reading> Read()
     {
+        if (_computer != null && !DriverReady && DriverAnswers())
+        {
+            // PawnIO installed while the program is open: the hardware is looked for again, no restart needed
+            Dispose();
+            Open();
+        }
         if (_computer is not { } computer)
         {
             return [];
@@ -60,7 +79,7 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         return n == 1 ? id : id + "-" + n;
     }
 
-    private static void Collect(IHardware h, IHardware top, string? diskId, List<Reading> list)
+    private void Collect(IHardware h, IHardware top, string? diskId, List<Reading> list)
     {
         try
         {
@@ -75,6 +94,10 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         {
             (SensorKind kind, string unit) = KindOf(s.SensorType);
             double? value = s.Value is { } v && float.IsFinite(v) ? v : null;
+            if (!Believable(ClassOf(top.HardwareType), kind, value))
+            {
+                value = null;
+            }
             string id = s.Identifier.ToString();
             string own = h.Identifier.ToString();
             if (diskId != null && id.StartsWith(own, StringComparison.Ordinal))
@@ -88,6 +111,15 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
             Collect(sub, top, null, list);
         }
     }
+
+    /// <summary>
+    /// Without the driver the library gives zeros for CPU and motherboard, which look like readings and are not. Only the
+    /// load of the CPU comes from Windows. A probe that is not connected gives 0 or a fixed value far below zero (-40, -63).
+    /// </summary>
+    private bool Believable(HardwareClass c, SensorKind kind, double? value) =>
+        c is not (HardwareClass.Cpu or HardwareClass.Motherboard)
+        || ((DriverReady || (c == HardwareClass.Cpu && kind == SensorKind.Load))
+            && !(kind == SensorKind.Temperature && value is (0 or < -30)));
 
     private static HardwareClass ClassOf(HardwareType t) => t switch
     {

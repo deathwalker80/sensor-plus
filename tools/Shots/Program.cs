@@ -14,7 +14,7 @@ string dir = Path.GetFullPath(args[0]);
 Directory.CreateDirectory(dir);
 AppBuilder.Configure<App>().UseSkia().WithInterFont()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
-SettingsPage.PreviewDriver = true;
+SettingsPage.Preview = true;
 
 // room of the window in points: screen / scale, minus taskbar (48) and title bar (32)
 (string name, int w, int h)[] screens =
@@ -33,7 +33,8 @@ foreach ((string name, int w, int h) in screens)
         L.English = english;
         string file = Path.Combine(Path.GetTempPath(), "sp-" + Guid.NewGuid().ToString("N") + ".json");
         var settings = new Settings();
-        var engine = new Engine(new DemoSource(), settings, file);
+        var source = new DemoSource();
+        var engine = new Engine(source, settings, file);
         var window = new MainWindow(engine, settings, true) { Width = w, Height = h, MinHeight = 400 };
         window.Show();
         void Turn(int n)
@@ -58,6 +59,14 @@ foreach ((string name, int w, int h) in screens)
             }
         }
         var page = (SensorsPage)Page(0);
+        source.DriverReady = false;
+        Turn(1);
+        Shot("0-no-driver");
+        window.Go(2);
+        Shot("0-no-driver-settings");
+        window.Go(0);
+        source.DriverReady = true;
+        Turn(1);
         page.Select("/nvme/lexar-ssd-nm790-2tb/temperature/0");
         Turn(1);
         Shot("1-sensors");
@@ -66,7 +75,11 @@ foreach ((string name, int w, int h) in screens)
         window.Go(2);
         if (args.Length > 1)
         {
-            ((SettingsPage)Page(2)).Import(args[1]);
+            var importer = (SettingsPage)Page(2);
+            importer.Import(args[1]);
+            Turn(1);
+            Shot("3-settings-import");
+            importer.Finish(SpeedFanImport.Match(SpeedFanImport.Parse(args[1]), engine.LastReadings), engine.LastReadings, true);
             Turn(1);
         }
         Shot("3-settings");

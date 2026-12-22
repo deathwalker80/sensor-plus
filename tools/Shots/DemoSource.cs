@@ -7,6 +7,9 @@ namespace SensorPlus.Demo;
 /// </summary>
 public sealed class DemoSource : ISensorSource
 {
+    /// <summary>To false: as on a PC without PawnIO.</summary>
+    public bool DriverReady { get; set; } = true;
+
     private int _turn;
 
     public void Open()
@@ -20,6 +23,10 @@ public sealed class DemoSource : ISensorSource
         void Add(string id, string hardware, HardwareClass c, string name, SensorKind kind, string unit, double? value, double swing)
         {
             double wave = Math.Sin((_turn + l.Count * 7) / 9.0) * 0.6 + Math.Sin((_turn + l.Count * 3) / 2.7) * 0.4;
+            if (!DriverReady && (c == HardwareClass.Motherboard || (c == HardwareClass.Cpu && kind != SensorKind.Load)))
+            {
+                value = null;
+            }
             l.Add(new Reading(id, hardware, c, name, kind, unit, value is { } v ? v + wave * swing : null));
         }
 
@@ -42,12 +49,18 @@ public sealed class DemoSource : ISensorSource
         Add("/lpc/nct6701d/0/temperature/0", board, HardwareClass.Motherboard, "CPU Package", SensorKind.Temperature, "°C", 52, 5);
         Add("/lpc/nct6701d/0/temperature/2", board, HardwareClass.Motherboard, "Motherboard", SensorKind.Temperature, "°C", 36, 0.6);
         Add("/lpc/ec/temperature/3", board, HardwareClass.Motherboard, "VRM", SensorKind.Temperature, "°C", 44, 1);
+        Add("/lpc/ec/temperature/2", board, HardwareClass.Motherboard, "Motherboard", SensorKind.Temperature, "°C", 36, 0.6);
+        Add("/lpc/ec/temperature/4", board, HardwareClass.Motherboard, "T Sensor", SensorKind.Temperature, "°C", null, 0);
         string[] fans = ["Chassis Fan #1", "CPU Fan", "Chassis Fan #2", "Chassis Fan #3", "Chassis Fan #4", "Water Pump", "AIO Pump"];
         double[] rpm = [812, 1105, 798, 0, 0, 0, 2710];
         for (int i = 0; i < fans.Length; i++)
         {
             Add("/lpc/nct6701d/0/fan/" + i, board, HardwareClass.Motherboard, fans[i], SensorKind.Fan, "RPM", rpm[i], rpm[i] * 0.03);
         }
+
+        const string inside = "AMD Radeon(TM) Graphics";
+        Add("/gpu-amd/0/temperature/0", inside, HardwareClass.Gpu, "GPU Core", SensorKind.Temperature, "°C", 47, 1);
+        Add("/gpu-amd/0/temperature/4", inside, HardwareClass.Gpu, "GPU VR SoC", SensorKind.Temperature, "°C", 55, 0.5);
 
         const string gpu = "NVIDIA GeForce RTX 4090";
         Add("/gpu-nvidia/0/temperature/0", gpu, HardwareClass.Gpu, "GPU Core", SensorKind.Temperature, "°C", 33, 1.5);
@@ -70,6 +83,7 @@ public sealed class DemoSource : ISensorSource
             Add(id + "/temperature/0", name, HardwareClass.Storage, "Temperature", SensorKind.Temperature, "°C", t, 0.7);
             if (family == "nvme")
             {
+                Add(id + "/temperature/1", name, HardwareClass.Storage, "Temperature #1", SensorKind.Temperature, "°C", t + 8, 0.7);
                 Add(id + "/temperature/10", name, HardwareClass.Storage, "Warning Temperature", SensorKind.Temperature, "°C", 83, 0);
             }
             Add(id + "/level/20", name, HardwareClass.Storage, "Life", SensorKind.Other, "%", 98, 0);

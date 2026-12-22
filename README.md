@@ -3,15 +3,19 @@
 Windows program that reads temperatures, fans, voltages, loads and disks, and hands them to Rainmeter. Skins made for
 SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWalkeR.
 
-**Status: 0.1.0, first build, never run on a real PC yet.** Read only: it never sets a fan or any other control. There is
-no download until it has been tried: for now it has to be built from the sources (see Build).
+**Status: 0.1.0, first public version, tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
+Voltages have not been compared with another program yet. Read only: it never sets a fan or any other control.
+
+Download: [Releases](https://github.com/deathwalker80/sensor-plus/releases). 64-bit Windows 10 or 11, nothing to install
+apart from the PawnIO driver. The program is not signed, so Windows SmartScreen warns the first time.
 
 ## Use
 
 1. Close SpeedFan (only one program at a time can publish that data).
 2. Run `Sensor-Plus.exe`. It asks for administrator rights: the driver needs them.
-3. If Settings says that PawnIO is missing, press "Install PawnIO" and restart Sensor Plus.
-4. Settings > Import from SpeedFan: names, offsets and numbers come back as they were.
+3. If Settings says that PawnIO is missing, press "Install PawnIO": the sensors appear by themselves.
+4. Settings > Import from SpeedFan: names and offsets; numbers in use move only if you say so.
 5. Rainmeter page: "Install the plugin" for new skins. Skins made for SpeedFan need nothing.
 
 ## Rainmeter
