@@ -50,7 +50,7 @@ internal static class Look
         {
             return L.T("Scheda madre", "Motherboard");
         }
-        if (s.Raw.Class == HardwareClass.Storage && s.Name == hardware)
+        if (s.Raw.Class == HardwareClass.Storage && s.Raw.Name == "Temperature" && s.Name == s.DefaultName)
         {
             return L.T("Disco", "Disk");
         }

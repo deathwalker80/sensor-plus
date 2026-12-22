@@ -38,6 +38,9 @@ public sealed class DashboardChoice
     }
 }
 
+/// <summary>A monitor, in the points of the whole desktop.</summary>
+public sealed record Area(int Left, int Top, int Width, int Height);
+
 /// <summary>
 /// Files of the Rainmeter dashboard, from the models in dashboard.zip. In a model "{Name}" is replaced, and the lines between
 /// ";&lt;part&gt;" and ";&lt;/part&gt;" stay only if the PC has that part.
@@ -173,7 +176,7 @@ public static class Dashboard
     /// <summary>
     /// The layout: everything open now stays, except skins that begin inside the area of the dashboard, on that monitor.
     /// </summary>
-    public static (string Text, IReadOnlyList<string> Closed) MakeLayout(string rainmeterIni, int left, int top, IReadOnlySet<string> skins)
+    public static (string Text, IReadOnlyList<string> Closed) MakeLayout(string rainmeterIni, int left, int top, IReadOnlySet<string> skins, IReadOnlyList<Area> monitors)
     {
         List<(string Name, List<string> Lines)> sections = [("", [])];
         foreach (string l in rainmeterIni.TrimStart('\uFEFF').ReplaceLineEndings("\n").Split('\n'))
@@ -193,7 +196,7 @@ public static class Dashboard
         {
             string? Get(string key) => lines.FirstOrDefault(l => l.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))?[(key.Length + 1)..].Trim();
             int active = lines.FindIndex(l => l.StartsWith("Active=", StringComparison.OrdinalIgnoreCase));
-            if (active < 0 || Get("Active") is null or "0" || !int.TryParse(Get("WindowX"), out int x) || !int.TryParse(Get("WindowY"), out int y))
+            if (active < 0 || Get("Active") is null or "0" || Position(Get("WindowX"), monitors, false) is not { } x || Position(Get("WindowY"), monitors, true) is not { } y)
             {
                 continue;
             }
@@ -218,6 +221,33 @@ public static class Dashboard
             b.Append($"[SensorPlus\\{skin}]\nActive=1\nWindowX={left + x}\nWindowY={top + y}\nClickThrough=0\nDraggable=0\nSnapEdges=0\nKeepOnScreen=0\nAlwaysOnTop={level}\nLoadOrder=0\n\n");
         }
         return (b.ToString().TrimEnd('\n').Replace("\n", "\r\n") + "\r\n", closed);
+    }
+
+    /// <summary>
+    /// Rainmeter's ways to say where a skin is: "120", "50%", "20R" (from the right or the bottom), each with "@2" for a monitor that
+    /// is not the main one. A skin at the very end is taken as just inside. Null: not understood, and the skin is left alone.
+    /// </summary>
+    private static int? Position(string? text, IReadOnlyList<Area> monitors, bool vertical)
+    {
+        Match m = Regex.Match(text ?? "", @"^(-?\d+(?:\.\d+)?)(%?)([RB]?)(?:@(\d+))?$", RegexOptions.IgnoreCase);
+        if (!m.Success)
+        {
+            return null;
+        }
+        double v = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        int number = m.Groups[4].Success ? int.Parse(m.Groups[4].Value) : 1;
+        if (m.Groups[2].Length == 0 && m.Groups[3].Length == 0 && !m.Groups[4].Success)
+        {
+            return (int)v;
+        }
+        if (number < 1 || number > monitors.Count)
+        {
+            return null;
+        }
+        Area a = monitors[number - 1];
+        (int start, int size) = vertical ? (a.Top, a.Height) : (a.Left, a.Width);
+        double from = m.Groups[2].Length > 0 ? size * v / 100 : v;
+        return start + (int)Math.Clamp(m.Groups[3].Length > 0 ? size - from : from, 0, size - 1);
     }
 
     /// <summary>Writes only what changed: Rainmeter keeps the fonts it uses open, and they cannot be written over.</summary>
@@ -247,7 +277,7 @@ public static class Dashboard
     /// the dashboard was already open (what was there before it is saved already), and the skins it closes.
     /// </summary>
     public static (string? Saved, IReadOnlyList<string> Closed) Install(string rainmeterData, string skinsFolder, Dictionary<string, byte[]> files,
-        int left, int top, DateTime now, bool english)
+        int left, int top, DateTime now, bool english, IReadOnlyList<Area> monitors)
     {
         string ini = Path.Combine(rainmeterData, "Rainmeter.ini");
         string text = File.ReadAllText(ini);
@@ -261,7 +291,7 @@ public static class Dashboard
         }
         Write(Path.Combine(skinsFolder, "SensorPlus"), files);
         var skins = Places.Select(p => p.Skin).Where(s => s != "Cooling" || files.ContainsKey("Cooling/Cooling.ini")).ToHashSet();
-        (string layout, IReadOnlyList<string> closed) = MakeLayout(text, left, top, skins);
+        (string layout, IReadOnlyList<string> closed) = MakeLayout(text, left, top, skins, monitors);
         string own = Path.Combine(rainmeterData, "Layouts", Layout);
         Directory.CreateDirectory(own);
         File.WriteAllText(Path.Combine(own, "Rainmeter.ini"), layout, Encoding.Unicode);

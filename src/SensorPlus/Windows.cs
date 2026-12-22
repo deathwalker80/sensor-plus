@@ -127,7 +127,7 @@ public static class WindowsTools
     }
 
     /// <summary>Returns the name of the layout saved, null if the dashboard was already there.</summary>
-    public static (string? Saved, IReadOnlyList<string> Closed, bool Loaded) InstallDashboard(Dictionary<string, byte[]> files, int left, int top, bool english)
+    public static (string? Saved, IReadOnlyList<string> Closed, bool Loaded) InstallDashboard(Dictionary<string, byte[]> files, int left, int top, bool english, IReadOnlyList<Core.Area> monitors)
     {
         if (!RainmeterFound())
         {
@@ -137,7 +137,7 @@ public static class WindowsTools
         {
             InstallPlugin();
         }
-        (string? saved, IReadOnlyList<string> closed) = Core.Dashboard.Install(RainmeterData, SkinsFolder(), files, left, top, DateTime.Now, english);
+        (string? saved, IReadOnlyList<string> closed) = Core.Dashboard.Install(RainmeterData, SkinsFolder(), files, left, top, DateTime.Now, english, monitors);
         return (saved, closed, LoadLayout(Core.Dashboard.Layout));
     }
 

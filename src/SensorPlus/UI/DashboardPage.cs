@@ -141,7 +141,8 @@ internal sealed class DashboardPage : IPage
             int top = screen.Bounds.Height == Dashboard.Height ? screen.Bounds.Y : screen.WorkingArea.Bottom - Dashboard.Height;
             using Stream models = WindowsTools.DashboardModels();
             Dictionary<string, byte[]> files = Dashboard.Files(models, last.Sensors, c, L.English);
-            (string? saved, IReadOnlyList<string> closed, bool loaded) = WindowsTools.InstallDashboard(files, left, top, L.English);
+            (string? saved, IReadOnlyList<string> closed, bool loaded) = WindowsTools.InstallDashboard(files, left, top, L.English,
+                _window.Screens.All.OrderByDescending(x => x.IsPrimary).Select(x => new Area(x.Bounds.X, x.Bounds.Y, x.Bounds.Width, x.Bounds.Height)).ToList());
             _window.Engine.Change(s =>
             {
                 s.Dashboard = c;

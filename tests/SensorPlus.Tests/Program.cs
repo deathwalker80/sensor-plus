@@ -32,7 +32,8 @@ if (args.Length == 4 && args[0] == "--dashboard")
     using var models = new MemoryStream();
     System.IO.Compression.ZipFile.CreateFromDirectory(args[3], models);
     models.Position = 0;
-    (string? saved, _) = Dashboard.Install(args[1], args[2], Dashboard.Files(models, all, DashboardChoice.For(all, null, true), true), 0, 0, DateTime.Now, true);
+    (string? saved, _) = Dashboard.Install(args[1], args[2], Dashboard.Files(models, all, DashboardChoice.For(all, null, true), true), 0, 0, DateTime.Now, true,
+        [new Area(0, 0, 1920, 1080)]);
     Console.WriteLine("saved: " + saved);
     engine.Start();
     Console.ReadLine();
@@ -520,20 +521,24 @@ string[] cfg =
     Check("dashboard: small PC, only what is there", !small.ContainsKey("Cooling/Cooling.ini") && !Read(small, "Planet/Planet.ini").Contains("[GpuBig]")
         && Read(small, "Planet/Planet.ini").Contains("[Disk1Letter]") && !Read(small, "Planet/Planet.ini").Contains("[Disk2Letter]"));
 
+    Area[] screens = [new(0, 0, 3440, 1440), new(1517, 1440, 1920, 480)];
+    string Closed(string x, string y, int left, int top) => string.Join(',', Dashboard.MakeLayout($"[A]\nActive=1\nWindowX={x}\nWindowY={y}\n", left, top, new HashSet<string>(), screens).Closed);
+    Check("dashboard: places written as Rainmeter does", Closed("100%", "0", 0, 0) == "" && Closed("50%", "10%", 1000, 0) == "A" && Closed("20R@2", "5@2", 1517, 1440) == "A"
+        && Closed("100%@2", "50%@2", 1517, 1440) == "A" && Closed("5@2", "5@2", 1517, 1440) == "" && Closed("odd", "5", 0, 0) == "");
     string data = Path.Combine(folder, "Rainmeter");
     string skins = Path.Combine(folder, "Skins");
     Directory.CreateDirectory(data);
     string ini = "[Rainmeter]\r\nSkinPath=X\r\n\r\n[Ageo\\Date]\r\nActive=1\r\nWindowX=1517\r\nWindowY=1449\r\n\r\n[Sys\\CPU]\r\nActive=1\r\nWindowX=2182\r\nWindowY=1440\r\n\r\n"
         + "[Sys\\Old]\r\nActive=0\r\nWindowX=2200\r\nWindowY=1500\r\n\r\n[Robik\\Clock]\r\nActive=1\r\nWindowX=3588\r\nWindowY=-470\r\n";
     File.WriteAllText(Path.Combine(data, "Rainmeter.ini"), ini, System.Text.Encoding.Unicode);
-    (string? saved, IReadOnlyList<string> closed) = Dashboard.Install(data, skins, files, 1517, 1440, new DateTime(2026, 12, 22, 21, 0, 0), false);
+    (string? saved, IReadOnlyList<string> closed) = Dashboard.Install(data, skins, files, 1517, 1440, new DateTime(2026, 12, 22, 21, 0, 0), false, screens);
     string made = File.ReadAllText(Path.Combine(data, "Layouts", "Sensor Plus", "Rainmeter.ini"));
     Check("dashboard: layout of now saved, bit by bit", saved == "Prima di Sensor Plus 2026-12-22 21.00"
         && File.ReadAllBytes(Path.Combine(data, "Rainmeter.ini")).SequenceEqual(File.ReadAllBytes(Path.Combine(data, "Layouts", saved, "Rainmeter.ini"))));
     Check("dashboard: only the skins under it are closed", closed is ["Sys\\CPU"] && made.Contains("[Ageo\\Date]\r\nActive=1") && made.Contains("[Robik\\Clock]\r\nActive=1")
         && made.Contains("[Sys\\CPU]\r\nActive=0") && made.Contains("[SensorPlus\\Planet]\r\nActive=1\r\nWindowX=2174\r\nWindowY=1440"));
     File.WriteAllText(Path.Combine(data, "Rainmeter.ini"), made, System.Text.Encoding.Unicode);
-    Check("dashboard: installed again, nothing to save and nothing twice", Dashboard.Install(data, skins, files, 1517, 1440, DateTime.Now, false) is (null, { Count: 0 })
+    Check("dashboard: installed again, nothing to save and nothing twice", Dashboard.Install(data, skins, files, 1517, 1440, DateTime.Now, false, screens) is (null, { Count: 0 })
         && File.ReadAllText(Path.Combine(data, "Layouts", "Sensor Plus", "Rainmeter.ini")) == made && Dashboard.Write(Path.Combine(skins, "SensorPlus"), files) == 0);
 }
 
