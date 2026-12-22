@@ -1,0 +1,41 @@
+name: Build and attach the files to a release
+
+# Started by hand. Builds the MSI and the zip from the commit it is started on, tries them on Windows, attaches them to the
+# release with that tag (draft or published) with their SHA-256, and publishes it if asked.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+      publish:
+        description: "Publish the release after attaching the files"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  attach:
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packages
+      - name: The files must be of this version
+        run: test -f "packages/Sensor-Plus-${TAG#v}.msi" && test -f "packages/Sensor-Plus-${TAG#v}.zip"
+      - run: cd packages && sha256sum Sensor-Plus-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - run: gh release upload "$TAG" packages/* --clobber
+      - if: ${{ inputs.publish }}
+        run: gh release edit "$TAG" --draft=false --latest

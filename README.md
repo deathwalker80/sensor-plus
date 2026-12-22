@@ -7,13 +7,14 @@ SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWal
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Read only: it never sets a fan or any other control.
 
-Download: [Releases](https://github.com/deathwalker80/sensor-plus/releases). 64-bit Windows 10 or 11, nothing to install
-apart from the PawnIO driver. The program is not signed, so Windows SmartScreen warns the first time.
+Download: [Releases](https://github.com/deathwalker80/sensor-plus/releases), as an installer (`.msi`) or as a zip that runs
+without installing. 64-bit Windows 10 or 11, plus the PawnIO driver. The files are not signed, so Windows SmartScreen warns
+the first time.
 
 ## Use
 
 1. Close SpeedFan (only one program at a time can publish that data).
-2. Run `Sensor-Plus.exe`. It asks for administrator rights: the driver needs them.
+2. Install the `.msi` and open Sensor Plus from the Start menu, or unzip and run `Sensor-Plus.exe`. It asks for administrator rights: the driver needs them.
 3. If Settings says that PawnIO is missing, press "Install PawnIO": the sensors appear by themselves.
 4. Settings > Import from SpeedFan: names and offsets; numbers in use move only if you say so.
 5. Rainmeter page: "Install the plugin" for new skins. Skins made for SpeedFan need nothing.
@@ -49,7 +50,8 @@ sensors with the same name. When Sensor Plus is closed the plugin gives 0.
 
 ## Build
 
-`./build.sh` on Linux or WSL (`dotnet-sdk-10.0`, `gcc-mingw-w64`). `tools/Shots` draws every page at the size of common
+`./build.sh` on Linux or WSL (`dotnet-sdk-10.0`, `gcc-mingw-w64`, `wixl`, `zip`) makes the program, the plugin, the
+installer and the zip. `tools/Shots` draws every page at the size of common
 screens and looks for cut texts; `tests/plugin` runs the plugin's code on Linux against a block written by the tests.
 
 ## License

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Linux or WSL: dotnet-sdk-10.0 and gcc-mingw-w64. Result: out/win-x64/Sensor-Plus.exe
+# Linux or WSL: dotnet-sdk-10.0, gcc-mingw-w64, wixl and zip. Results: out/Sensor-Plus-VERSION.msi and .zip
 set -e
 cd "$(dirname "$0")"
 for pair in "x86_64 x64" "i686 x86"; do
@@ -11,3 +11,9 @@ for pair in "x86_64 x64" "i686 x86"; do
 done
 dotnet run --project tests/SensorPlus.Tests
 dotnet publish src/SensorPlus/SensorPlus.csproj -c Release -r win-x64 -o out/win-x64
+src/installer/build.sh
+version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+rm -rf "out/Sensor-Plus-$version" "out/Sensor-Plus-$version.zip"
+mkdir "out/Sensor-Plus-$version"
+cp -r LICENSE README.md THIRD-PARTY-NOTICES.md licenses out/win-x64/Sensor-Plus.exe "out/Sensor-Plus-$version/"
+(cd out && zip -qr "Sensor-Plus-$version.zip" "Sensor-Plus-$version")

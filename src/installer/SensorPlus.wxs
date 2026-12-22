@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Built by build.sh with wixl (msitools). Installs for every user of the PC, in Program Files, with a Start menu shortcut. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Sensor Plus" Language="1033" Version="$(var.Version)" Manufacturer="DeathWalkeR"
+           UpgradeCode="6A6F0D0E-5B1C-4C2B-9C55-7D0C6B7A53E1">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Description="Sensor Plus $(var.Version)" Manufacturer="DeathWalkeR" />
+    <!-- the version shown by Windows does not hold the build: another build of the same version replaces the one installed -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Sensor Plus is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="SensorPlus.ico" SourceFile="../../src/SensorPlus/Assets/SensorPlus.ico" />
+    <Property Id="ARPPRODUCTICON" Value="SensorPlus.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/deathwalker80/sensor-plus" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Sensor Plus">
+          <Component Id="Program" Guid="*">
+            <File Id="Exe" Source="../../out/win-x64/Sensor-Plus.exe" KeyPath="yes">
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Sensor Plus" WorkingDirectory="INSTALLFOLDER"
+                        Icon="SensorPlus.ico" Advertise="no" Description="Temperatures, fans, voltages and disks" />
+            </File>
+          </Component>
+          <Component Id="License" Guid="*"><File Id="LicenseFile" Source="../../LICENSE" Name="LICENSE.txt" KeyPath="yes" /></Component>
+          <Component Id="Notices" Guid="*"><File Id="NoticesFile" Source="../../THIRD-PARTY-NOTICES.md" KeyPath="yes" /></Component>
+          <Directory Id="Licenses" Name="licenses">
+            <?include licenses.wxi ?>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="System64Folder" />
+    </Directory>
+
+    <Feature Id="Main" Title="Sensor Plus" Level="1">
+      <ComponentRef Id="Program" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="Notices" />
+      <ComponentRef Id="LicenseTexts" />
+    </Feature>
+
+    <!-- "Start with Windows" is a task written by the program itself: without this it would stay behind and point to nothing -->
+    <CustomAction Id="FindSchtasks" Property="SCHTASKS" Value="[System64Folder]schtasks.exe" />
+    <CustomAction Id="RemoveTask" Property="SCHTASKS" ExeCommand="/delete /tn &quot;Sensor Plus&quot; /f"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="FindSchtasks" After="CostFinalize">REMOVE="ALL"</Custom>
+      <Custom Action="RemoveTask" After="InstallInitialize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+
+    <UIRef Id="WixUI_Minimal" />
+  </Product>
+</Wix>
