@@ -108,6 +108,7 @@ public sealed class Engine : IDisposable
         }
         while (!_stop)
         {
+            long begun = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
                 Tick(problem);
@@ -116,7 +117,9 @@ public sealed class Engine : IDisposable
             {
                 Updated?.Invoke(new Snapshot([], DateTime.Now, BlockState.Failed, BlockState.Failed, e.Message));
             }
-            _wake.WaitOne(TimeSpan.FromSeconds(_settings.IntervalSeconds));
+            // the time of the reading itself is part of the pause: one a second is really one a second
+            TimeSpan rest = TimeSpan.FromSeconds(_settings.IntervalSeconds) - System.Diagnostics.Stopwatch.GetElapsedTime(begun);
+            _wake.WaitOne(rest > TimeSpan.FromMilliseconds(50) ? rest : TimeSpan.FromMilliseconds(50));
         }
     }
 

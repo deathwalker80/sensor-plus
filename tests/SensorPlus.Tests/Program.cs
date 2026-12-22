@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using SensorPlus.Boards;
 using SensorPlus.Core;
 using SensorPlus.Demo;
 
@@ -21,24 +22,89 @@ if (args.Length == 4 && args[0] == "--holder")
     }
 }
 
-if (args.Length == 4 && args[0] == "--dashboard")
+if (args.Length == 3 && args[0] == "--dashboard")
 {
-    // on Windows, with Rainmeter open: invented sensors published for real, the dashboard installed and loaded. After "Enter" the pump stops.
+    // on Windows, with Rainmeter open: invented sensors published for real, the dashboard installed, then changed live by the words read
     var source = new DemoSource();
     string path = Path.Combine(Path.GetTempPath(), "sp-dashboard.json");
     File.Delete(path);
     using var engine = new Engine(source, new Settings { IntervalSeconds = 1 }, path);
     IReadOnlyList<SensorState> all = engine.Tick().Sensors;
-    using var models = new MemoryStream();
-    System.IO.Compression.ZipFile.CreateFromDirectory(args[3], models);
-    models.Position = 0;
-    (string? saved, _) = Dashboard.Install(args[1], args[2], Dashboard.Files(models, all, DashboardChoice.For(all, null, true), true), 0, 0, DateTime.Now, true,
-        [new Area(0, 0, 1920, 1080)]);
+    var board = new Board { Width = 1920, Height = 1080 };
+    void Fill(string model)
+    {
+        foreach (Piece p in BoardModels.Make(model, BoardSensors.For(all), true, board.Width, board.Height))
+        {
+            board.Add(p);
+        }
+    }
+    Fill("planet");
+    (int, int) Size(Piece p) => (new Maker(board, all, true).Make(p).PixelWidth, new Maker(board, all, true).Make(p).PixelHeight);
+    (string? saved, _) = Dashboard.Install(args[1], args[2], Skin.Files(board, all, true), board, Size, DateTime.Now, true, [new Area(0, 0, 1920, 1080)]);
     Console.WriteLine("saved: " + saved);
     engine.Start();
-    Console.ReadLine();
-    source.PumpStopped = true;
-    Console.ReadLine();
+    using var live = new LiveBoard(args[1], args[2], RainmeterLink.Send);
+    void Show(Piece p, bool isNew) => live.Show(board, p, new Maker(board, all, true).Make(p), isNew);
+    while (Console.ReadLine() is { Length: > 0 } word)
+    {
+        switch (word)
+        {
+            case "open":
+                Console.WriteLine(RainmeterLink.Send("!LoadLayout \"Sensor Plus\""));
+                continue;
+            case "alarm":
+                source.PumpStopped = true;
+                break;
+            case "move":
+                // as a drag does: many places, one after the other
+                Piece planet = board.Pieces.First(p => p.Kind == PieceKind.Planet);
+                for (int i = 0; i < 100; i++)
+                {
+                    planet.X -= 3;
+                    live.Move(board, planet);
+                    Thread.Sleep(10);
+                }
+                break;
+            case "theme":
+                source.PumpStopped = false;
+                board.Theme = "neon";
+                board.Pieces.ForEach(p => Show(p, false));
+                break;
+            case "gauges":
+                foreach (Piece p in board.Pieces.ToList())
+                {
+                    live.Remove(board, p.Slot);
+                }
+                var before = board.Pieces.Select(p => p.Slot).ToHashSet();
+                board.Pieces.Clear();
+                board.Theme = "amber";
+                Fill("gauges");
+                board.Pieces.ForEach(p => Show(p, before.Contains(p.Slot)));
+                break;
+            case "minimal":
+                board.Pieces.ForEach(p => live.Remove(board, p.Slot));
+                while (!live.Idle)
+                {
+                    Thread.Sleep(50);
+                }
+                board.Pieces.Clear();
+                board.Theme = "green";
+                Fill("minimal");
+                board.Pieces.ForEach(p =>
+                {
+                    p.Y -= 300;
+                    Show(p, true);
+                });
+                break;
+        }
+        do
+        {
+            Thread.Sleep(100);
+        }
+        while (!live.Idle);
+        Piece first = board.Pieces.First(p => p.Kind != PieceKind.Panel);
+        Console.WriteLine($"{live.Problem ?? "done"} {first.Slot} {first.X} {first.Y} {board.Pieces.Count}");
+    }
     return 0;
 }
 
@@ -200,7 +266,7 @@ string[] cfg =
 {
     File.WriteAllText(file, "{ broken");
     Settings s = Settings.Load(file);
-    Check("broken settings: copy kept, defaults used", s.LoadProblem != null && File.ReadAllText(file + ".bad") == "{ broken" && s.IntervalSeconds == 2);
+    Check("broken settings: copy kept, defaults used", s.LoadProblem != null && File.ReadAllText(file + ".bad") == "{ broken" && s.IntervalSeconds == 1);
 }
 
 {
@@ -495,38 +561,121 @@ string[] cfg =
     {
         root = Path.GetDirectoryName(root)!;
     }
-    using var models = new MemoryStream();
-    System.IO.Compression.ZipFile.CreateFromDirectory(Path.Combine(root, "src", "dashboard"), models);
     var engine = new Engine(new DemoSource(), new Settings(), file);
     IReadOnlyList<SensorState> all = engine.Tick().Sensors;
-    DashboardChoice choice = DashboardChoice.For(all, null, false);
-    Check("dashboard: right sensors by itself", choice is { CpuTemperature: "/amdcpu/0/temperature/2", GpuTemperature: "/gpu-nvidia/0/temperature/0",
-        Fan1: "/lpc/nct6701d/0/fan/0", Fan2: "/lpc/nct6701d/0/fan/6", Fan2Name: "Pompa" });
-    Check("dashboard: what the user chose stays", DashboardChoice.For(all, new DashboardChoice { CpuTemperature = "/lpc/nct6701d/0/temperature/0", Fan1Name = "Radiatore" }, false)
-        is { CpuTemperature: "/lpc/nct6701d/0/temperature/0", Fan1Name: "Radiatore" });
-    string Read(Dictionary<string, byte[]> f, string name) => System.Text.Encoding.Unicode.GetString(f[name])[1..];
-    models.Position = 0;
-    Dictionary<string, byte[]> files = Dashboard.Files(models, all, choice, false);
-    foreach (string name in files.Keys.Where(k => k.EndsWith(".ini")))
+    BoardSensors usual = BoardSensors.For(all);
+    Check("dashboard: right sensors by itself", usual is { CpuTemperature: "/amdcpu/0/temperature/2", GpuTemperature: "/gpu-nvidia/0/temperature/0",
+        Fan: "/lpc/nct6701d/0/fan/0", Pump: "/lpc/nct6701d/0/fan/6", CpuName: "Ryzen 9 9900X" } && usual.Disks[0] is { Drive: "C:", Temperature: "/nvme/sabrent-rocket-4.0-1tb/temperature/0" });
+    Check("dashboard: a CPU sensor already chosen stays", BoardSensors.For(all, "/lpc/nct6701d/0/temperature/0").CpuTemperature == "/lpc/nct6701d/0/temperature/0");
+    Board Made(string model, IReadOnlyList<SensorState> sensors, bool english)
     {
-        string[] sections = Read(files, name).Split("\r\n").Where(l => l.StartsWith('[') && l.EndsWith(']')).ToArray();
-        Check("dashboard: " + name + " filled in, no section twice", !Read(files, name).Contains('{') && !Read(files, name).Contains(";<") && sections.Distinct().Count() == sections.Length);
+        var made = new Board { Left = 1517, Top = 1440 };
+        foreach (Piece p in BoardModels.Make(model, BoardSensors.For(sensors), english, 1920, 480))
+        {
+            made.Add(p);
+        }
+        return made;
     }
-    string planet = Read(files, "Planet/Planet.ini");
-    Check("dashboard: disks in the order of their letters", planet.Contains("Disk1=C:\r\nDisk1Temp=/nvme/sabrent-rocket-4.0-1tb/temperature/0") && planet.Contains("CpuName=RYZEN 9 9900X"));
+    string Read(Dictionary<string, byte[]> f, string name) => System.Text.Encoding.Unicode.GetString(f[name])[1..];
     // a small PC: one disk, no graphics card, no fan
     List<SensorState> few = all.Where(s => s.Raw.Class is HardwareClass.Cpu or HardwareClass.Memory || s.Raw.Drive == "C:").ToList();
-    models.Position = 0;
-    Dictionary<string, byte[]> small = Dashboard.Files(models, few, DashboardChoice.For(few, null, true), true);
-    Check("dashboard: small PC, only what is there", !small.ContainsKey("Cooling/Cooling.ini") && !Read(small, "Planet/Planet.ini").Contains("[GpuBig]")
-        && Read(small, "Planet/Planet.ini").Contains("[Disk1Letter]") && !Read(small, "Planet/Planet.ini").Contains("[Disk2Letter]"));
+    foreach (string model in BoardModels.Names)
+    {
+        foreach ((IReadOnlyList<SensorState> sensors, string pc) in new[] { (all, "whole PC"), ((IReadOnlyList<SensorState>)few, "small PC") })
+        {
+            Board plan = Made(model, sensors, false);
+            Dictionary<string, byte[]> of = Skin.Files(plan, sensors, false);
+            bool good = plan.Pieces.Select(p => p.Slot).Distinct().Count() == plan.Pieces.Count;
+            foreach (Piece p in plan.Pieces)
+            {
+                string skin = Read(of, Dashboard.Folder(p.Slot) + "/Piece.ini");
+                string[] lines = skin.Split("\r\n");
+                string[] sections = lines.Where(l => l.StartsWith('[') && l.EndsWith(']')).ToArray();
+                bool pictures = lines.Where(l => l.StartsWith("ImageName=")).All(l => of.ContainsKey(Dashboard.Folder(p.Slot) + "/" + l["ImageName=#CURRENTPATH#".Length..]));
+                Scene scene = new Maker(plan, sensors, false).Make(p);
+                bool inside = p.X >= 0 && p.Y >= 0 && p.X + scene.PixelWidth <= 1920 && p.Y + scene.PixelHeight <= 480;
+                if (sections.Distinct(StringComparer.OrdinalIgnoreCase).Count() != sections.Length || skin.Contains('{') || !pictures || !inside)
+                {
+                    Console.WriteLine($"      {p.Kind} {p.X},{p.Y} {scene.PixelWidth}x{scene.PixelHeight}");
+                    good = false;
+                }
+            }
+            Check($"dashboard: {model}, {pc}: no section twice, every picture there, all inside the monitor", good);
+        }
+    }
+    Check("dashboard: small PC, only what is there", Made("planet", few, true).Pieces.All(p => p.Kind != PieceKind.Fan) && Made("planet", few, true).Pieces.Count(p => p.Kind == PieceKind.Ring) == 1
+        && !new Maker(Made("planet", few, true), few, true).Make(Made("planet", few, true).Pieces[0]).Elements.Any(e => e.Name.StartsWith("Gpu")));
+    Board board = Made("planet", all, false);
+    Board same = Board.Read(board.Write());
+    Check("dashboard: written and read back", same.Write() == board.Write() && same.Pieces.Count == board.Pieces.Count);
+    Board odd = Board.Read("{\"Width\":5,\"Hue\":-30,\"Pieces\":[{\"Kind\":\"Ring\",\"Slot\":7,\"X\":999999,\"Scale\":9000,\"Label\":\"" + new string('x', 90) + "\"},{\"Kind\":\"Bar\",\"Slot\":7},null]}");
+    Check("dashboard: a file from outside is brought inside the limits", odd is { Width: 320, Hue: 330, Pieces: [{ Slot: 7, X: 300, Scale: 300, Label.Length: 40 }, { Slot: 1 }] });
+    Check("dashboard: words for Rainmeter are cleaned", Maker.Clean("a[#b]%\"{c}|$\r\nd") == "abcd");
+    var full = new Board();
+    while (full.Add(new Piece()) != null)
+    {
+    }
+    Check("dashboard: no more pieces than places", full.Pieces.Count == Piece.Most);
+    Dictionary<string, byte[]> files = Skin.Files(board, all, false);
+    (int, int) Size(Piece p) => (new Maker(board, all, false).Make(p).PixelWidth, new Maker(board, all, false).Make(p).PixelHeight);
+
+    // the thread that talks to Rainmeter, with somebody else listening
+    var heard = new List<string>();
+    string talk = Path.Combine(folder, "Talk");
+    Directory.CreateDirectory(talk);
+    using (var link = new LiveBoard(talk, talk, c =>
+    {
+        lock (heard)
+        {
+            heard.Add(c);
+        }
+        Thread.Sleep(20);
+        return true;
+    }))
+    {
+        Piece moving = board.Pieces[0].Copy();
+        link.Show(board, moving, new Maker(board, all, false).Make(moving), true);
+        for (int i = 0; i < 50; i++)
+        {
+            moving.X++;
+            link.Move(board, moving);
+        }
+        link.Remove(board, 2);
+        while (!link.Idle)
+        {
+            Thread.Sleep(20);
+        }
+    }
+    Check("live: a new piece is opened, the last place wins, the ones between are skipped", heard[0] == "!ActivateConfig \"SensorPlus\\Pieces\\01\" \"Piece.ini\"" && heard.Contains("!DeactivateConfig \"SensorPlus\\Pieces\\02\"")
+        && heard.Last(c => c.StartsWith("!Move")) == $"!Move {1517 + board.Pieces[0].X + 50} {1440 + board.Pieces[0].Y} \"SensorPlus\\Pieces\\01\"" && heard.Count(c => c.StartsWith("!Move")) < 25
+        && File.Exists(Path.Combine(talk, "SensorPlus", "Pieces", "01", "Piece.ini")));
+
+    const string shared = "<sys><id>SCPUUTI</id><label>CPU Utilization</label><value>14</value></sys><temp><id>TCPU</id><label>CPU &amp; more</label><value>45</value></temp><volt><id>V</id><label>+12 V</label><value>12,10</value></volt><sys><id>SDATE</id><label>Date</label><value>x</value></sys>";
+    List<AidaValue> values = Aida.Parse(shared);
+    Check("AIDA64: values read, of the old and of the new versions", values is [{ Kind: SensorKind.Load, Value: 14 }, { Label: "CPU & more", Value: 45 }, { Kind: SensorKind.Voltage, Value: 12.1 }]
+        && Aida.Decode([.. System.Text.Encoding.Unicode.GetBytes(shared), 0, 0, 7, 7]) == shared && Aida.Decode([.. System.Text.Encoding.ASCII.GetBytes(shared), 0, 7]) == shared);
+    var comparison = new Comparison();
+    var speaking = new Engine(new DemoSource(), new Settings(), Path.Combine(folder, "aida.json"));
+    for (int i = 0; i < 40; i++)
+    {
+        IReadOnlyList<SensorState> now = speaking.Tick().Sensors;
+        double V(string id) => now.First(s => s.Raw.Id == id).Value!.Value;
+        comparison.Add(now, [new("TGPU1", "GPU", SensorKind.Temperature, Math.Round(V("/gpu-nvidia/0/temperature/0"))), new("TMOBO", "Motherboard", SensorKind.Temperature, Math.Round(V("/lpc/nct6701d/0/temperature/2") - 4)),
+            new("FPUMP", "AIO Pump", SensorKind.Fan, V("/lpc/nct6701d/0/fan/6") + 5), new("VP12V", "+12 V", SensorKind.Voltage, V("/lpc/nct6701d/0/voltage/4") + .2)]);
+    }
+    List<Pair> pairs = comparison.Pairs();
+    Check("AIDA64: each sensor finds its own, and a steady gap can be corrected", pairs.Count == 4 && pairs.Single(p => p.Theirs == "GPU") is { Id: "/gpu-nvidia/0/temperature/0", Agree: true, Correctable: false }
+        && pairs.Single(p => p.Theirs == "Motherboard") is { Agree: false, Correctable: true, Gap: < -3.5 and > -4.5 } && pairs.Single(p => p.Theirs == "AIO Pump") is { Id: "/lpc/nct6701d/0/fan/6", Agree: true, Correctable: false }
+        && pairs.Single(p => p.Theirs == "+12 V") is { Id: "/lpc/nct6701d/0/voltage/4", Correctable: true });
 
     Area[] screens = [new(0, 0, 3440, 1440), new(1517, 1440, 1920, 480)];
-    string Closed(string x, string y, int left, int top) => string.Join(',', Dashboard.MakeLayout($"[A]\nActive=1\nWindowX={x}\nWindowY={y}\n", left, top, new HashSet<string>(), screens).Closed);
+    Board Block(int left, int top) => new() { Left = left, Top = top, Pieces = [new Piece { Slot = 1, Kind = PieceKind.Panel, X = 677, Width = 1243, Height = 480 }] };
+    (int, int) Whole(Piece p) => (p.Width, p.Height);
+    string Closed(string x, string y, int left, int top) => string.Join(',', Dashboard.MakeLayout($"[A]\nActive=1\nWindowX={x}\nWindowY={y}\n", Block(left, top), Whole, screens).Closed);
     Check("dashboard: places written as Rainmeter does", Closed("100%", "0", 0, 0) == "" && Closed("50%", "10%", 1000, 0) == "A" && Closed("20R@2", "5@2", 1517, 1440) == "A"
         && Closed("100%@2", "50%@2", 1517, 1440) == "A" && Closed("5@2", "5@2", 1517, 1440) == "" && Closed("odd", "5", 0, 0) == ""
         && Closed("(#SCREENAREAWIDTH#-200)", "68", 1520, 0) == "A" && Closed("(#SCREENAREAWIDTH#-200)", "68", 0, 0) == "" && Closed("(1/", "5", 0, 0) == "" && Closed("(#CURRENTCONFIGWIDTH#)", "5", 0, 0) == "");
-    Check("dashboard: a skin never moved, by its own place", Dashboard.MakeLayout("[A]\nActive=2\n", 0, 0, new HashSet<string>(), [new(0, 0, 1920, 1080)],
+    Check("dashboard: a skin never moved, by its own place", Dashboard.MakeLayout("[A]\nActive=2\n", Block(0, 0), Whole, [new(0, 0, 1920, 1080)],
         (config, n, key) => (config, n, key) switch { ("A", 2, "DefaultWindowX") => "50%", ("A", 2, "DefaultWindowY") => "50%", ("A", 2, "DefaultAnchorY") => "50%", _ => null }).Closed is ["A"]);
     string data = Path.Combine(folder, "Rainmeter");
     string skins = Path.Combine(folder, "Skins");
@@ -534,15 +683,17 @@ string[] cfg =
     string ini = "[Rainmeter]\r\nSkinPath=X\r\n\r\n[Ageo\\Date]\r\nActive=1\r\nWindowX=1517\r\nWindowY=1449\r\n\r\n[Sys\\CPU]\r\nActive=1\r\nWindowX=2182\r\nWindowY=1440\r\n\r\n"
         + "[Sys\\Old]\r\nActive=0\r\nWindowX=2200\r\nWindowY=1500\r\n\r\n[Robik\\Clock]\r\nActive=1\r\nWindowX=3588\r\nWindowY=-470\r\n";
     File.WriteAllText(Path.Combine(data, "Rainmeter.ini"), ini, System.Text.Encoding.Unicode);
-    (string? saved, IReadOnlyList<string> closed) = Dashboard.Install(data, skins, files, 1517, 1440, new DateTime(2026, 12, 22, 21, 0, 0), false, screens);
+    (string? saved, IReadOnlyList<string> closed) = Dashboard.Install(data, skins, files, board, Size, new DateTime(2026, 12, 22, 21, 0, 0), false, screens);
     string made = File.ReadAllText(Path.Combine(data, "Layouts", "Sensor Plus", "Rainmeter.ini"));
     Check("dashboard: layout of now saved, bit by bit", saved == "Prima di Sensor Plus 2026-12-22 21.00"
         && File.ReadAllBytes(Path.Combine(data, "Rainmeter.ini")).SequenceEqual(File.ReadAllBytes(Path.Combine(data, "Layouts", saved, "Rainmeter.ini"))));
     Check("dashboard: only the skins under it are closed", closed is ["Sys\\CPU"] && made.Contains("[Ageo\\Date]\r\nActive=1") && made.Contains("[Robik\\Clock]\r\nActive=1")
-        && made.Contains("[Sys\\CPU]\r\nActive=0") && made.Contains("[SensorPlus\\Planet]\r\nActive=1\r\nWindowX=2174\r\nWindowY=1440"));
+        && made.Contains("[Sys\\CPU]\r\nActive=0") && made.Contains("[SensorPlus\\Pieces\\01]\r\nActive=1\r\nWindowX=2344\r\nWindowY=1440"));
     File.WriteAllText(Path.Combine(data, "Rainmeter.ini"), made, System.Text.Encoding.Unicode);
-    Check("dashboard: installed again, nothing to save and nothing twice", Dashboard.Install(data, skins, files, 1517, 1440, DateTime.Now, false, screens) is (null, { Count: 0 })
+    Check("dashboard: installed again, nothing to save and nothing twice", Dashboard.Install(data, skins, files, board, Size, DateTime.Now, false, screens) is (null, { Count: 0 })
         && File.ReadAllText(Path.Combine(data, "Layouts", "Sensor Plus", "Rainmeter.ini")) == made && Dashboard.Write(Path.Combine(skins, "SensorPlus"), files) == 0);
+    Check("dashboard: pieces dragged on the desktop are found again", Dashboard.ReadPlaces(made.Replace("WindowX=2344", "WindowX=2300"), board) is var places && places[1] == (783, 0) && places.Count == board.Pieces.Count);
+    Check("dashboard: the one of the first builds gives way", !Dashboard.MakeLayout("[SensorPlus\\Planet]\nActive=1\nWindowX=2174\nWindowY=1440\n", board, Size, screens).Text.Contains("Planet"));
 }
 
 Directory.Delete(folder, true);

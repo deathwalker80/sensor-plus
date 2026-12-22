@@ -9,7 +9,10 @@ public sealed class Settings
     public const int MaxInterval = 10;
 
     public string? Language { get; set; }
-    public int IntervalSeconds { get; set; } = 2;
+    public int IntervalSeconds { get; set; } = 1;
+
+    /// <summary>Up to build 5 the usual pause was 2 seconds, disks included.</summary>
+    public bool FastReadings { get; set; }
     public bool StartHidden { get; set; }
     public bool CloseToTray { get; set; } = true;
     public bool SpeedFanBlock { get; set; } = true;
@@ -31,7 +34,7 @@ public sealed class Settings
     public bool FanControl { get; set; }
     public Dictionary<string, FanSetting> Fans { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public DashboardChoice? Dashboard { get; set; }
+    public Board? Board { get; set; }
 
     /// <summary>Rainmeter layout saved before the dashboard was installed.</summary>
     public string? DashboardBefore { get; set; }
@@ -69,12 +72,13 @@ public sealed class Settings
     {
         if (!File.Exists(path))
         {
-            return new Settings();
+            return new Settings { FastReadings = true };
         }
         try
         {
             Settings s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Json) ?? new Settings();
             s.Normalize();
+            s.FastReadings = true;
             return s;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
@@ -102,7 +106,12 @@ public sealed class Settings
 
     private void Normalize()
     {
+        if (!FastReadings)
+        {
+            IntervalSeconds = IntervalSeconds == 2 ? 1 : IntervalSeconds;
+        }
         IntervalSeconds = Math.Clamp(IntervalSeconds, MinInterval, MaxInterval);
+        Board?.Clean();
         HistoryDays = Math.Clamp(HistoryDays, 0, 365);
         Fans = new Dictionary<string, FanSetting>(Fans ?? [], StringComparer.OrdinalIgnoreCase);
         foreach (FanSetting f in Fans.Values)

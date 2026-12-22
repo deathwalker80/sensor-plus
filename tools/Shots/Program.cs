@@ -16,6 +16,9 @@ AppBuilder.Configure<App>().UseSkia().WithInterFont()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 SettingsPage.Preview = true;
 HistoryPage.AtOnce = true;
+DashboardPage.Preview = true;
+string? aida = null;
+AccuracyPage.Source = () => aida;
 
 // room of the window in points: screen / scale, minus taskbar (48) and title bar (32)
 (string name, int w, int h)[] screens =
@@ -67,7 +70,7 @@ foreach ((string name, int w, int h) in screens)
         source.DriverReady = false;
         Turn(1);
         Shot("0-no-driver");
-        window.Go(6);
+        window.Go(7);
         Shot("0-no-driver-settings");
         window.Go(3);
         Shot("0-no-driver-fans");
@@ -79,10 +82,10 @@ foreach ((string name, int w, int h) in screens)
         Shot("1-sensors");
         window.Go(4);
         Shot("2-rainmeter");
-        window.Go(6);
+        window.Go(7);
         if (args.Length > 1)
         {
-            var importer = (SettingsPage)Page(6);
+            var importer = (SettingsPage)Page(7);
             importer.Import(args[1]);
             Turn(1);
             Shot("3-settings-import");
@@ -151,6 +154,57 @@ foreach ((string name, int w, int h) in screens)
         window.Go(5);
         Turn(1);
         Shot("a-dashboard");
+        var plancia = (DashboardPage)Page(5);
+        plancia.PretendLive();
+        BoardCanvas canvas = plancia.Canvas;
+        canvas.Choose(plancia.Board!.Pieces.First(p => p.Kind == PieceKind.Planet).Slot);
+        Shot("a-dashboard-planet");
+        canvas.Choose(plancia.Board.Pieces.First(p => p.Kind == PieceKind.Ring).Slot);
+        Shot("a-dashboard-ring");
+        if (name == screens[0].name && !english)
+        {
+            // dragged with readings coming in: it lands on the middle of another one, is undone and done again; resized by its corner
+            Piece ring = plancia.Board.Pieces.First(p => p.Kind == PieceKind.Ring);
+            (int x0, int y0) = (ring.X, ring.Y);
+            Point from = canvas.Place(ring).Center;
+            canvas.Press(from);
+            canvas.Drag(from + new Point(-60, 41), false);
+            Turn(2);
+            canvas.Drag(from + new Point(-61, 40), false);
+            Shot("a-dashboard-drag");
+            canvas.Drop();
+            (int x1, int y1) = (ring.X, ring.Y);
+            var z = new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Z, KeyModifiers = Avalonia.Input.KeyModifiers.Control };
+            canvas.RaiseEvent(z);
+            Piece back = plancia.Board!.Pieces.First(p => p.Slot == ring.Slot);
+            bool undone = (back.X, back.Y) == (x0, y0) && (x1, y1) != (x0, y0);
+            canvas.Choose(back.Slot);
+            Rect place = canvas.Place(back);
+            canvas.Press(place.BottomRight);
+            canvas.Drag(place.BottomRight + new Point(40, 20), false);
+            canvas.Drop();
+            int grown = back.Scale;
+            canvas.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Z, KeyModifiers = Avalonia.Input.KeyModifiers.Control });
+            int again = plancia.Board!.Pieces.First(p => p.Slot == ring.Slot).Scale;
+            int before = plancia.Board.Pieces.Count;
+            window.AddToDashboard(window.Last!.Sensors.First(x => x.Raw.Id == "/gpu-nvidia/0/power/0"));
+            bool added = plancia.Board.Pieces.Count == before + 1 && canvas.Chosen != null;
+            Shot("a-dashboard-added");
+            Thread.Sleep(250);
+            Turn(1);
+            bool kept = settings.Board?.Pieces.Count == before + 1;
+            Console.WriteLine($"piece dragged and undone: {undone} ({x0},{y0} {x1},{y1} {back.X},{back.Y}), resized {grown}% and undone: {again == 100}, sensor added: {added}, saved: {kept}");
+            cut += undone && grown > 100 && again == 100 && added && kept ? 0 : 1;
+        }
+        window.Go(6);
+        Turn(1);
+        Shot("b-accuracy-closed");
+        aida = "<sys><id>SCPUUTI</id><label>CPU Utilization</label><value>15</value></sys><temp><id>TCPU</id><label>CPU Package</label><value>52</value></temp><temp><id>TMOBO</id><label>Motherboard</label><value>33</value></temp>"
+            + "<temp><id>TGPU1</id><label>GPU</label><value>33</value></temp><fan><id>FCHA1</id><label>Chassis Fan #1</label><value>815</value></fan><fan><id>FAIOPUMP</id><label>AIO Pump</label><value>2704</value></fan>"
+            + "<volt><id>VP12V</id><label>+12 V</label><value>12.312</value></volt><pwr><id>PGPU1</id><label>GPU</label><value>29.40</value></pwr>";
+        Turn(30);
+        Shot("b-accuracy");
+        aida = null;
         var alarmOnly = new Window { Width = 400, SizeToContent = SizeToContent.Height, Content = AlarmWindow.Body(
             [new AlarmEvent(DateTime.Now, true, "x", "AIO Pump", SensorKind.Fan, "RPM", 0, 500, true)], () => { }, () => { }, () => { }) };
         alarmOnly.Show();
@@ -165,7 +219,7 @@ foreach ((string name, int w, int h) in screens)
             cut++;
         }
         alarmOnly.Close();
-        window.Go(6);
+        window.Go(7);
         updater.Preview(new Update(new Version(0, 2, 0), "", "", "", ""));
         Shot("6-update");
         window.AllowClose = true;

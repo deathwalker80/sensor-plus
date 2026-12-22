@@ -32,10 +32,15 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border.card">
-      <Setter Property="Background" Value="{StaticResource Panel}" />
-      <Setter Property="BorderBrush" Value="{StaticResource Edge}" />
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Color="#1F252D" Offset="0" />
+          <GradientStop Color="#191E25" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BorderBrush" Value="#2C333D" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="11" />
       <Setter Property="Padding" Value="16,14" />
     </Style>
     <Style Selector="Button">
@@ -54,7 +59,12 @@
       <Setter Property="BorderBrush" Value="#9AA4B2" />
     </Style>
     <Style Selector="Button.primary">
-      <Setter Property="Background" Value="{StaticResource Accent}" />
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="#3F8DFF" Offset="0" />
+          <GradientStop Color="#1F6BE0" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
       <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
       <Setter Property="Foreground" Value="White" />
     </Style>
@@ -64,11 +74,12 @@
     </Style>
     <Style Selector="Button.nav">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="3,0,0,0" />
+      <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="Padding" Value="17,0" />
-      <Setter Property="Height" Value="44" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Margin" Value="8,0,8,3" />
+      <Setter Property="Padding" Value="11,0" />
+      <Setter Property="Height" Value="40" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />
       <Setter Property="Foreground" Value="{StaticResource Dim}" />
@@ -78,11 +89,17 @@
       <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="Button.nav.on">
-      <Setter Property="Background" Value="#21272F" />
-      <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+          <GradientStop Color="#3A2D7FF9" Offset="0" />
+          <GradientStop Color="#142D7FF9" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BorderBrush" Value="#552D7FF9" />
       <Setter Property="Foreground" Value="{StaticResource Ink}" />
     </Style>
     <Style Selector="Button.nav.on:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#3A2D7FF9" />
       <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
     </Style>
     <Style Selector="Button.chip">
@@ -95,6 +112,25 @@
       <Setter Property="Background" Value="#283E62" />
       <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
       <Setter Property="Foreground" Value="{StaticResource Ink}" />
+    </Style>
+    <Style Selector="Button.icon">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="17" />
+    </Style>
+    <Style Selector="Button.swatch">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="17" />
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="MinHeight" Value="34" />
+    </Style>
+    <Style Selector="Button.swatch.on">
+      <Setter Property="BorderBrush" Value="{StaticResource Ink}" />
+    </Style>
+    <Style Selector="Button.swatch.on:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{StaticResource Ink}" />
     </Style>
     <Style Selector="TextBox">
       <Setter Property="Background" Value="{StaticResource Field}" />

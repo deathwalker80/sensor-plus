@@ -9,7 +9,12 @@ namespace SensorPlus.Core;
 /// <summary>Reads the hardware through LibreHardwareMonitor (MPL-2.0). No control is ever set from here: see FanGuard.</summary>
 public sealed class LhmSource(bool ramModules) : ISensorSource
 {
+    /// <summary>The state of a disk changes slowly, and asking it often can keep it awake.</summary>
+    private static readonly TimeSpan DiskPause = TimeSpan.FromSeconds(20);
+
     private Computer? _computer;
+    private DateTime _disksRead;
+    private bool _disksNow;
 
     public bool DriverReady { get; private set; }
 
@@ -40,6 +45,7 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
             IsNetworkEnabled = false,
             IsPsuEnabled = false,
         };
+        _disksRead = default;
         _computer.Open();
     }
 
@@ -54,6 +60,12 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         if (_computer is not { } computer)
         {
             return [];
+        }
+        DateTime now = DateTime.UtcNow;
+        _disksNow = now - _disksRead >= DiskPause || now < _disksRead;
+        if (_disksNow)
+        {
+            _disksRead = now;
         }
         var list = new List<Reading>();
         var disks = new List<DiskState>();
@@ -115,7 +127,10 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
     {
         try
         {
-            h.Update();
+            if (h.HardwareType != HardwareType.Storage || _disksNow)
+            {
+                h.Update();
+            }
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

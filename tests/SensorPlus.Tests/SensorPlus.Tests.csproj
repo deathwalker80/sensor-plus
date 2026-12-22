@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/SensorPlus.Core/SensorPlus.Core.csproj" />
+    <ProjectReference Include="../../src/SensorPlus.Board/SensorPlus.Board.csproj" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
     <Compile Include="../../tools/Shots/DemoSource.cs" />
   </ItemGroup>
 </Project>

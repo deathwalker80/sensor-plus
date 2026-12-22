@@ -25,32 +25,50 @@ $skins = ((Get-Content "$data\Rainmeter.ini") -match '^SkinPath=')[0].Substring(
 Write-Host "skins: $skins"
 New-Item -ItemType Directory -Force "$data\Plugins" | Out-Null
 Copy-Item "$Tests\plugin\x64\SensorPlus.dll" "$data\Plugins\"
-Start-Process $exe -ArgumentList '!SetVariable x 1'
 
 $info = New-Object System.Diagnostics.ProcessStartInfo (Resolve-Path "$Tests\SensorPlus.Tests.exe").Path
-$info.Arguments = "--dashboard `"$data`" `"$($skins.TrimEnd('\'))`" `"$((Resolve-Path src\dashboard).Path)`""
+$info.Arguments = "--dashboard `"$data`" `"$($skins.TrimEnd('\'))`""
 $info.UseShellExecute = $false
 $info.RedirectStandardInput = $true
 $info.RedirectStandardOutput = $true
 $p = [System.Diagnostics.Process]::Start($info)
+function Say($word) {
+    $p.StandardInput.WriteLine($word)
+    $answer = $p.StandardOutput.ReadLine()
+    Write-Host "${word}: $answer"
+    $answer
+}
 $saved = $p.StandardOutput.ReadLine()
 Write-Host $saved
-Get-Content "$data\Rainmeter.ini"
 if ($saved -notlike "saved: Before Sensor Plus*") { throw "layout not saved" }
 # runner programs on the screen would hide the skins, which stay on the desktop
 (New-Object -ComObject Shell.Application).MinimizeAll()
-Start-Process $exe -ArgumentList '!LoadLayout "Sensor Plus"'
+if ((Say "open") -ne "True") { throw "Rainmeter does not answer" }
 Start-Sleep 12
 Shot "dashboard"
-$p.StandardInput.WriteLine("")
-Start-Sleep 8
-Shot "dashboard-alarm"
-$now = Get-Content "$data\Rainmeter.ini" -Raw
+# every step is done by the program on the Rainmeter that is open, and must be found in its settings
+foreach ($step in "alarm", "move", "theme", "gauges", "minimal") {
+    $w = [System.Diagnostics.Stopwatch]::StartNew()
+    $a = (Say $step).Split(' ')
+    Write-Host "  $($w.ElapsedMilliseconds) ms"
+    if ($a[0] -ne "done") { throw "$step failed" }
+    Start-Sleep 7
+    Shot "dashboard-$step"
+    $now = Get-Content "$data\Rainmeter.ini" -Raw
+    $slot = '{0:00}' -f [int]$a[1]
+    if ($now -notmatch "\[SensorPlus\\Pieces\\$slot\]([^\[]*)") { throw "piece $slot not found" }
+    $piece = $Matches[1]
+    if ($piece -notmatch "WindowX=$($a[2])\s" -or $piece -notmatch "WindowY=$($a[3])\s" -or $piece -notmatch "Active=1") { Write-Host $now; throw "piece $slot is not where the editor put it" }
+    $open = [regex]::Matches($now, '\[SensorPlus\\Pieces\\\d\d\]\s+Active=1').Count
+    if ($open -ne [int]$a[4]) { throw "$open pieces open instead of $($a[4])" }
+}
+$layout = Get-Content "$data\Layouts\Sensor Plus\Rainmeter.ini" -Raw
+if ([regex]::Matches($layout, '\[SensorPlus\\Pieces\\\d\d\]\s+Active=1').Count -ne [int]$a[4]) { throw "the layout did not follow" }
 $p.StandardInput.WriteLine("")
 $p.WaitForExit(15000) | Out-Null
-if ($now -notmatch '\[SensorPlus\\Planet\]\s+Active=1') { throw "layout not loaded" }
 Start-Process $exe -ArgumentList ('!LoadLayout "' + $saved.Substring(7) + '"')
 Start-Sleep 5
-if ((Get-Content "$data\Rainmeter.ini" -Raw) -match '\[SensorPlus\\Planet\]\s+Active=1') { throw "layout of before not loaded" }
-Write-Host "ok    dashboard loaded, and the layout of before loaded again"
+if ((Get-Content "$data\Rainmeter.ini" -Raw) -match '\[SensorPlus\\Pieces\\\d\d\]\s+Active=1') { throw "layout of before not loaded" }
+Get-Content "$data\Rainmeter.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
+Write-Host "ok    dashboard loaded, changed live, and the layout of before loaded again"
 Stop-Process -Name Rainmeter -Force

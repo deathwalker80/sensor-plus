@@ -26,15 +26,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SensorPlus.Core/SensorPlus.Core.csproj" />
+    <ProjectReference Include="../SensorPlus.Board/SensorPlus.Board.csproj" />
     <AvaloniaResource Include="Assets/**" />
     <EmbeddedResource Include="../../out/plugin/x64/SensorPlus.dll" LogicalName="plugin-x64" />
     <EmbeddedResource Include="../../out/plugin/x86/SensorPlus.dll" LogicalName="plugin-x86" />
-    <EmbeddedResource Include="../../out/dashboard.zip" LogicalName="dashboard" />
   </ItemGroup>
-  <Target Name="ZipDashboard" BeforeTargets="AssignTargetPaths;BeforeBuild">
-    <MakeDir Directories="../../out" />
-    <ZipDirectory SourceDirectory="../dashboard" DestinationFile="../../out/dashboard.zip" Overwrite="true" />
-  </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="Shots" />
   </ItemGroup>

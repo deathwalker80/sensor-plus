@@ -109,6 +109,13 @@ public sealed class MainWindow : Window
     /// <summary>Shows a sensor in the Sensors page.</summary>
     public void Choose(string id) => ((SensorsPage)_pages[0]).Select(id);
 
+    /// <summary>Puts a sensor on the dashboard, and shows it there.</summary>
+    public void AddToDashboard(SensorState s)
+    {
+        Go(5);
+        ((DashboardPage)_pages[5]).Add(s);
+    }
+
     public void SetLanguage(bool english)
     {
         L.English = english;
@@ -127,7 +134,7 @@ public sealed class MainWindow : Window
         }
         _nav.Clear();
         _pages = [new SensorsPage(this, _settings), new DisksPage(), new HistoryPage(this), new FansPage(this), new RainmeterPage(this, _settings),
-            new DashboardPage(this), new SettingsPage(this, _settings)];
+            new DashboardPage(this), new AccuracyPage(this), new SettingsPage(this, _settings)];
         string[] names =
         [
             L.T("Sensori", "Sensors"),
@@ -136,6 +143,7 @@ public sealed class MainWindow : Window
             L.T("Ventole", "Fans"),
             "Rainmeter",
             L.T("Plancia", "Dashboard"),
+            L.T("Precisione", "Accuracy"),
             L.T("Impostazioni", "Settings"),
         ];
 
@@ -169,10 +177,16 @@ public sealed class MainWindow : Window
         {
             int page = i;
             Button b = Look.Button(names[i], () => Go(page), "nav");
+            var icon = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(Look.Icons[i]), StrokeThickness = 1.7, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, Width = 24, Height = 24 };
+            icon.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new Avalonia.Data.Binding("Foreground") { Source = b });
+            var entry = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 11 };
+            entry.Children.Add(new Viewbox { Width = 19, Height = 19, Child = icon });
+            entry.Children.Add(Look.Text(names[i]));
+            b.Content = entry;
             _nav.Add(b);
             list.Children.Add(b);
         }
-        var side = new Border { Background = Look.Panel, BorderBrush = Look.Edge, BorderThickness = new Thickness(0, 0, 1, 0), Width = 150, Child = list };
+        var side = new Border { Background = Look.Panel, BorderBrush = Look.Edge, BorderThickness = new Thickness(0, 0, 1, 0), Width = 164, Child = list };
 
         _state = Enumerable.Range(0, 3).Select(_ => (
             new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(5), Background = Look.Edge },

@@ -42,6 +42,9 @@ internal sealed class SensorsPage : IPage
 {
     private const string Columns = "26,*,96,88,88,44";
 
+    /// <summary>Under this width the tiles leave their dial out: the number needs the room.</summary>
+    private const double Roomy = 970;
+
     private readonly MainWindow _window;
     private readonly Settings _settings;
     private readonly ListBox _list = new();
@@ -51,7 +54,7 @@ internal sealed class SensorsPage : IPage
     private readonly Button _all;
     private readonly TextBlock _wait;
     private readonly Border _driver;
-    private readonly Dictionary<string, (TextBlock value, TextBlock name, History line, Border bar)> _tile = [];
+    private readonly Dictionary<string, (TextBlock value, TextBlock name, History line, Dial dial)> _tile = [];
     private Dictionary<string, Row> _rows = [];
     private string _signature = "";
     private string _tileSignature = "";
@@ -85,7 +88,7 @@ internal sealed class SensorsPage : IPage
         }
         chips.Children.Add(_all);
 
-        CheckBox hidden = Look.Check(L.T("Mostra nascosti", "Show hidden"), false, on =>
+        CheckBox hidden = Look.Check(L.T("Nascosti", "Hidden"), false, on =>
         {
             _showHidden = on;
             Refresh();
@@ -143,11 +146,15 @@ internal sealed class SensorsPage : IPage
         // on a low window the tiles give their chart up to leave room to the list
         root.SizeChanged += (_, e) =>
         {
+            foreach ((TextBlock value, TextBlock name, History line, Dial dial) t in _tile.Values)
+            {
+                t.dial.IsVisible = e.NewSize.Width >= Roomy;
+            }
             bool low = e.NewSize.Height < 540;
             if (low != _low)
             {
                 _low = low;
-                foreach ((TextBlock value, TextBlock name, History line, Border bar) t in _tile.Values)
+                foreach ((TextBlock value, TextBlock name, History line, Dial dial) t in _tile.Values)
                 {
                     t.line.IsVisible = !low;
                 }
@@ -295,35 +302,37 @@ internal sealed class SensorsPage : IPage
             _tile.Clear();
             foreach (SensorState x in pins)
             {
-                TextBlock name = Look.Text(x.Name, "dim");
+                TextBlock name = Look.Text(x.Name);
                 name.FontSize = 12;
                 TextBlock hardware = Look.Text(Look.Short(x), "dim");
                 hardware.FontSize = 11;
-                hardware.Opacity = 0.75;
                 TextBlock value = Look.Text("");
-                value.FontSize = 21;
+                value.FontSize = 18;
                 value.FontWeight = FontWeight.SemiBold;
-                value.Margin = new Thickness(0, 2, 0, 4);
-                var line = new History { Height = 24, IsVisible = !_low };
-                var bar = new Border { Height = 3, Background = Look.Edge, CornerRadius = new CornerRadius(8, 8, 0, 0), VerticalAlignment = VerticalAlignment.Top };
-                StackPanel content = Look.Column(1, name, hardware, value, line);
-                content.Margin = new Thickness(13, 12, 13, 11);
-                var inside = new Panel();
-                inside.Children.Add(content);
-                inside.Children.Add(bar);
-                var card = new Border { Classes = { "card" }, Padding = new Thickness(0), ClipToBounds = true, Child = inside, Cursor = new Cursor(StandardCursorType.Hand) };
+                value.FontFeatures = [FontFeature.Parse("tnum")];
+                var dial = new Dial { Width = 30, Height = 30, VerticalAlignment = VerticalAlignment.Center, IsVisible = View == null || View.Bounds.Width is 0 or >= Roomy };
+                var line = new History { Height = 30, IsVisible = !_low };
+                var middle = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(12, 0, 8, 2) };
+                middle.Children.Add(value);
+                middle.Children.Add(dial.At(1));
+                StackPanel titles = Look.Column(1, name, hardware);
+                titles.Margin = new Thickness(12, 10, 10, 0);
+                StackPanel content = Look.Column(3, titles, middle, line);
+                content.Margin = new Thickness(0, 0, 0, _low ? 8 : 0);
+                var card = new Border { Classes = { "card" }, Padding = new Thickness(0), ClipToBounds = true, Child = content, Cursor = new Cursor(StandardCursorType.Hand) };
                 string id = x.Raw.Id;
                 ToolTip.SetTip(card, x.Name + "\n" + x.Raw.Hardware);
                 card.PointerPressed += (_, _) => Select(id);
                 _tiles.Children.Add(card);
-                _tile[id] = (value, name, line, bar);
+                _tile[id] = (value, name, line, dial);
             }
         }
         foreach (SensorState x in pins)
         {
-            (TextBlock value, _, History line, Border bar) = _tile[x.Raw.Id];
+            (TextBlock value, _, History line, Dial dial) = _tile[x.Raw.Id];
             value.Text = Look.Number(x.Value, x.Raw.Kind, x.Raw.Unit);
-            bar.Background = x.Alarm == AlarmState.None ? Look.Accent : Look.For(x.Alarm);
+            (double min, double max) = Boards.Maker.Range(x.Raw.Kind, x);
+            dial.Set(((x.Value ?? min) - min) / (max - min), x.Alarm is AlarmState.None or AlarmState.Ok ? Look.Accent : Look.For(x.Alarm));
             line.Set(_window.History(x.Raw.Id), x.Alarm is AlarmState.None or AlarmState.Ok ? Look.Accent : Look.For(x.Alarm));
         }
     }
@@ -439,8 +448,18 @@ internal sealed class SensorsPage : IPage
         var move = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
         move.Children.Add(up);
         move.Children.Add(down.At(1));
-        column.Children.Add(move);
+        Button board = Look.Button(L.T("Metti sulla plancia", "Put on the dashboard"), () =>
+        {
+            if (Find(id) is { } now)
+            {
+                _window.AddToDashboard(now);
+            }
+        }, "primary");
+        board.HorizontalAlignment = HorizontalAlignment.Stretch;
+        copy.Classes.Remove("primary");
+        column.Children.Add(board);
         column.Children.Add(copy);
+        column.Children.Add(move);
         _details.Child = new ScrollViewer { Content = column, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 12, 0), Margin = new Thickness(0, 0, -12, 0) };
         Live(s);
     }

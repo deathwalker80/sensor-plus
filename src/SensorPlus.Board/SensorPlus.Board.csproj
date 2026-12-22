@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>SensorPlus.Boards</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- the same version Avalonia brings -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <ProjectReference Include="../SensorPlus.Core/SensorPlus.Core.csproj" />
+    <EmbeddedResource Include="Fonts/*" LogicalName="Fonts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Scripts/*" LogicalName="Scripts/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

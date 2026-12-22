@@ -92,7 +92,7 @@ public static class WindowsTools
     public static void OpenFolder(string path) =>
         Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = true });
 
-    private static string RainmeterData =>
+    public static string RainmeterData =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Rainmeter");
 
     private static string PluginFile => Path.Combine(RainmeterData, "Plugins", "SensorPlus.dll");
@@ -116,18 +116,30 @@ public static class WindowsTools
         return null;
     }
 
-    public static Stream DashboardModels() => typeof(WindowsTools).Assembly.GetManifestResourceStream("dashboard")
-        ?? throw new InvalidOperationException("dashboard");
-
-    /// <summary>CPU sensor of a dashboard already installed: the user may have chosen it by hand in the skin.</summary>
-    public static string? DashboardCpuSensor()
+    /// <summary>
+    /// Choices written in the dashboard of the first builds, when it is there: the user may have changed them by hand in the skins.
+    /// </summary>
+    public static (string? Cpu, List<(string Sensor, string Name)> Fans) OldDashboard()
     {
-        string ini = Path.Combine(SkinsFolder(), "SensorPlus", "Planet", "Planet.ini");
-        return File.Exists(ini) ? File.ReadLines(ini).FirstOrDefault(l => l.StartsWith("CpuTempSensor=", StringComparison.Ordinal))?["CpuTempSensor=".Length..].Trim() : null;
+        string folder = Path.Combine(SkinsFolder(), "SensorPlus");
+        string[] Lines(string skin) => File.Exists(Path.Combine(folder, skin, skin + ".ini")) ? File.ReadAllLines(Path.Combine(folder, skin, skin + ".ini")) : [];
+        string[] cooling = Lines("Cooling");
+        List<string> sensors = cooling.Where(l => l.StartsWith("Sensor=", StringComparison.Ordinal)).Select(l => l[7..].Trim())
+            .Select(v => v.StartsWith('#') ? cooling.FirstOrDefault(l => l.StartsWith(v.Trim('#') + "=", StringComparison.Ordinal))?[(v.Length - 1)..].Trim() ?? "" : v).ToList();
+        var names = new List<string>();
+        for (int i = 0; i < cooling.Length; i++)
+        {
+            if (cooling[i].TrimEnd().EndsWith("Label]", StringComparison.Ordinal))
+            {
+                names.Add(cooling.Skip(i + 1).TakeWhile(l => !l.StartsWith('[')).FirstOrDefault(l => l.StartsWith("Text=", StringComparison.Ordinal))?[5..].Trim() ?? "");
+            }
+        }
+        return (Lines("Planet").FirstOrDefault(l => l.StartsWith("CpuTempSensor=", StringComparison.Ordinal))?["CpuTempSensor=".Length..].Trim(),
+            sensors.Zip(names).Where(x => x.First.StartsWith('/')).ToList());
     }
 
     /// <summary>Returns the name of the layout saved, null if the dashboard was already there.</summary>
-    public static (string? Saved, IReadOnlyList<string> Closed, bool Loaded) InstallDashboard(Dictionary<string, byte[]> files, int left, int top, bool english, IReadOnlyList<Core.Area> monitors)
+    public static (string? Saved, IReadOnlyList<string> Closed, bool Loaded) InstallDashboard(Dictionary<string, byte[]> files, Core.Board board, Func<Core.Piece, (int Width, int Height)> size, bool english, IReadOnlyList<Core.Area> monitors)
     {
         if (!RainmeterFound())
         {
@@ -137,7 +149,7 @@ public static class WindowsTools
         {
             InstallPlugin();
         }
-        (string? saved, IReadOnlyList<string> closed) = Core.Dashboard.Install(RainmeterData, SkinsFolder(), files, left, top, DateTime.Now, english, monitors);
+        (string? saved, IReadOnlyList<string> closed) = Core.Dashboard.Install(RainmeterData, SkinsFolder(), files, board, size, DateTime.Now, english, monitors);
         return (saved, closed, LoadLayout(Core.Dashboard.Layout));
     }
 
@@ -146,12 +158,7 @@ public static class WindowsTools
     /// <summary>Asks the Rainmeter already open. False: it is closed, and starting it from here would give it administrator rights.</summary>
     public static bool LoadLayout(string name)
     {
-        if (RainmeterProgram() is not { } exe || Process.GetProcessesByName("Rainmeter").Length == 0)
-        {
-            return false;
-        }
-        using Process? p = Process.Start(new ProcessStartInfo(exe, $"!LoadLayout \"{name}\"") { UseShellExecute = false });
-        return true;
+        return Boards.RainmeterLink.Open && Boards.RainmeterLink.Send($"!LoadLayout \"{name}\"");
     }
 
     /// <summary>Rainmeter's own bits decide the plugin's: read from the header of its program file.</summary>
@@ -205,5 +212,60 @@ public static class WindowsTools
         }
         File.WriteAllText(file, text, Encoding.Unicode);
         return file;
+    }
+
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"),
+        System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDesktopWallpaper
+    {
+        void SetWallpaper([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string? monitor,
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string wallpaper);
+
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)]
+        string GetWallpaper([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string? monitor);
+
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)]
+        string GetMonitorDevicePathAt(uint index);
+
+        uint GetMonitorDevicePathCount();
+
+        void GetMonitorRECT([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string monitor, out Edges place);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Edges
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    /// <summary>Picture behind the icons on the monitor at this place; null when there is none, or Windows does not say.</summary>
+    public static string? Wallpaper(int left, int top)
+    {
+        try
+        {
+            var desk = (IDesktopWallpaper)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4FC1-B9D0-8A1C0C9CC4BD"))!)!;
+            for (uint i = 0; i < desk.GetMonitorDevicePathCount(); i++)
+            {
+                string monitor = desk.GetMonitorDevicePathAt(i);
+                if (monitor.Length == 0)
+                {
+                    continue;
+                }
+                desk.GetMonitorRECT(monitor, out Edges e);
+                if (e.Left == left && e.Top == top)
+                {
+                    string file = desk.GetWallpaper(monitor);
+                    return File.Exists(file) ? file : null;
+                }
+            }
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidCastException or NotSupportedException or IOException or ArgumentException)
+        {
+            // only a background of the preview
+        }
+        return null;
     }
 }
