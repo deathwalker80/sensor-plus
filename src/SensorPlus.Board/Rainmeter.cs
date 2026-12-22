@@ -102,11 +102,13 @@ public sealed class LiveBoard : IDisposable
             _wake.WaitOne(changed == null ? Timeout.Infinite : 1500);
             Interlocked.Exchange(ref _busy, 1);
             bool some = false;
+            bool drawn = false;
             foreach (int slot in _waiting.Keys.ToList())
             {
                 if (_waiting.TryRemove(slot, out Change? c))
                 {
                     some = true;
+                    drawn |= c.Files;
                     try
                     {
                         Do(slot, c);
@@ -117,6 +119,10 @@ public sealed class LiveBoard : IDisposable
                         Problem = e.Message;
                     }
                 }
+            }
+            if (drawn)
+            {
+                Stack();
             }
             if (some)
             {
@@ -148,13 +154,22 @@ public sealed class LiveBoard : IDisposable
             Skin.Sweep(Path.Combine(_skins, "Pieces", slot.ToString("00")), files.Keys);
             if (c.New)
             {
-                foreach (string bang in new[] { "SnapEdges 0", "KeepOnScreen 0", "ClickThrough 0", "Draggable " + (c.Board.Locked ? 0 : 1), "ZPos " + Dashboard.Level(p) })
+                foreach (string bang in new[] { "SnapEdges 0", "KeepOnScreen 0", "ClickThrough 0", "Draggable " + (c.Board.Locked ? 0 : 1) })
                 {
                     _send($"!{bang} {config}");
                 }
             }
         }
         _send($"!Move {c.Board.Left + p.X} {c.Board.Top + p.Y} {config}");
+    }
+
+    /// <summary>Rainmeter puts the last one it is told about under all the others: from the front to the back.</summary>
+    private void Stack()
+    {
+        foreach (Piece p in _last!.Pieces.OrderByDescending(Dashboard.Order))
+        {
+            _send($"!ZPos {Dashboard.Level} \"{Dashboard.Config(p.Slot)}\"");
+        }
     }
 
     private void Remember()

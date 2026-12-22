@@ -647,6 +647,7 @@ string[] cfg =
     }
     Check("live: a new piece is opened, the last place wins, the ones between are skipped", heard[0] == "!ActivateConfig \"SensorPlus\\Pieces\\01\" \"Piece.ini\"" && heard.Contains("!DeactivateConfig \"SensorPlus\\Pieces\\02\"")
         && heard.Last(c => c.StartsWith("!Move")) == $"!Move {1517 + board.Pieces[0].X + 50} {1440 + board.Pieces[0].Y} \"SensorPlus\\Pieces\\01\"" && heard.Count(c => c.StartsWith("!Move")) < 25
+        && heard.Last(c => c.StartsWith("!ZPos")) == $"!ZPos -2 \"SensorPlus\\Pieces\\{board.Pieces.First(p => p.Kind == PieceKind.Panel).Slot:00}\""
         && File.Exists(Path.Combine(talk, "SensorPlus", "Pieces", "01", "Piece.ini")));
 
     const string shared = "<sys><id>SCPUUTI</id><label>CPU Utilization</label><value>14</value></sys><temp><id>TCPU</id><label>CPU &amp; more</label><value>45</value></temp><volt><id>V</id><label>+12 V</label><value>12,10</value></volt><sys><id>SDATE</id><label>Date</label><value>x</value></sys>";

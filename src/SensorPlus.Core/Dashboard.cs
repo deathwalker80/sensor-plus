@@ -69,13 +69,16 @@ public static class Dashboard
         }
         foreach (Piece p in board.Pieces)
         {
-            b.Append($"[{Config(p.Slot)}]\nActive=1\nWindowX={board.Left + p.X}\nWindowY={board.Top + p.Y}\nClickThrough=0\nDraggable={(board.Locked ? 0 : 1)}\nSnapEdges=0\nKeepOnScreen=0\nAlwaysOnTop={Level(p)}\nLoadOrder=0\n\n");
+            b.Append($"[{Config(p.Slot)}]\nActive=1\nWindowX={board.Left + p.X}\nWindowY={board.Top + p.Y}\nClickThrough=0\nDraggable={(board.Locked ? 0 : 1)}\nSnapEdges=0\nKeepOnScreen=0\nAlwaysOnTop={Level}\nLoadOrder={Order(p)}\n\n");
         }
         return (b.ToString().TrimEnd('\n').Replace("\n", "\r\n") + "\r\n", closed);
     }
 
-    /// <summary>Panels behind, the rest on the desktop.</summary>
-    public static int Level(Piece p) => p.Kind == PieceKind.Panel ? -2 : -1;
+    /// <summary>On the desktop: it stays there also when Windows shows the desktop.</summary>
+    public const int Level = -2;
+
+    /// <summary>What is behind what, on the same level: panels, then the planet, then the rest.</summary>
+    public static int Order(Piece p) => p.Kind switch { PieceKind.Panel => 0, PieceKind.Planet => 1, _ => 2 };
 
     /// <summary>Places of the pieces as Rainmeter has them now, for the ones dragged on the desktop. Points of the board.</summary>
     public static Dictionary<int, (int X, int Y)> ReadPlaces(string rainmeterIni, Board board)
