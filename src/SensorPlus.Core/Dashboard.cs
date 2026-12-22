@@ -244,11 +244,36 @@ public static class Dashboard
     }
 
     /// <summary>
-    /// Rainmeter's ways to say where a skin is: "120", "50%", "20R" (from the right or the bottom), each with "@2" for a monitor that
+    /// Rainmeter's ways to say where a skin is: "120", "50%", "20R" (from the right or the bottom), "(#SCREENAREAWIDTH#-200)", the first three with "@2" for a monitor that
     /// is not the main one. A skin at the very end is taken as just inside. Null: not understood, and the skin is left alone.
     /// </summary>
     private static int? Position(string? text, IReadOnlyList<Area> monitors, bool vertical)
     {
+        if (text is ['(', .., ')'] && monitors.Count > 0)
+        {
+            // a sum with the size of the main monitor, as the skins that come with Rainmeter have
+            string sum = Regex.Replace(text, @"#(SCREENAREA|WORKAREA)(WIDTH|HEIGHT|X|Y)#", x => (x.Groups[2].Value.ToUpperInvariant() switch
+            {
+                "WIDTH" => monitors[0].Width,
+                "HEIGHT" => monitors[0].Height,
+                "X" => monitors[0].Left,
+                _ => monitors[0].Top,
+            }).ToString(System.Globalization.CultureInfo.InvariantCulture), RegexOptions.IgnoreCase);
+            if (!Regex.IsMatch(sum, @"^[0-9+\-*/(). ]{1,200}$"))
+            {
+                return null;
+            }
+            try
+            {
+                using var table = new System.Data.DataTable { Locale = System.Globalization.CultureInfo.InvariantCulture };
+                double value = Convert.ToDouble(table.Compute(sum, ""), System.Globalization.CultureInfo.InvariantCulture);
+                return double.IsFinite(value) ? (int)Math.Clamp(value, -1e6, 1e6) : null;
+            }
+            catch (Exception e) when (e is System.Data.DataException or DivideByZeroException or OverflowException or InvalidCastException)
+            {
+                return null;
+            }
+        }
         Match m = Regex.Match(text ?? "", @"^(-?\d+(?:\.\d+)?)(%?)([RB]?)(?:@(\d+))?$", RegexOptions.IgnoreCase);
         if (!m.Success)
         {
