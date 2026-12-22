@@ -1,0 +1,88 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace SensorPlus.Core;
+
+public sealed class Settings
+{
+    public const int MinInterval = 1;
+    public const int MaxInterval = 10;
+
+    public string? Language { get; set; }
+    public int IntervalSeconds { get; set; } = 2;
+    public bool StartHidden { get; set; }
+    public bool CloseToTray { get; set; } = true;
+    public bool SpeedFanBlock { get; set; } = true;
+    public bool PluginBlock { get; set; } = true;
+
+    /// <summary>RAM modules are read over the SMBus, shared with RGB programs: off unless asked.</summary>
+    public bool RamModules { get; set; }
+
+    public string? TraySensor { get; set; }
+    public bool PinsChosen { get; set; }
+    public Dictionary<string, SensorConfig> Sensors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public string? LoadProblem { get; private set; }
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static string DefaultFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sensor-Plus");
+
+    public static string DefaultPath => Path.Combine(DefaultFolder, "settings.json");
+
+    /// <summary>Unreadable file: kept aside as .bad (never overwritten in silence), defaults used.</summary>
+    public static Settings Load(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return new Settings();
+        }
+        try
+        {
+            Settings s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Json) ?? new Settings();
+            s.Normalize();
+            return s;
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            var s = new Settings { LoadProblem = e.Message };
+            try
+            {
+                File.Copy(path, path + ".bad", true);
+            }
+            catch (Exception c) when (c is IOException or UnauthorizedAccessException)
+            {
+                s.LoadProblem += " / " + c.Message;
+            }
+            return s;
+        }
+    }
+
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+        File.Move(tmp, path, true);
+    }
+
+    private void Normalize()
+    {
+        IntervalSeconds = Math.Clamp(IntervalSeconds, MinInterval, MaxInterval);
+        Sensors = new Dictionary<string, SensorConfig>(Sensors ?? [], StringComparer.OrdinalIgnoreCase);
+        foreach ((string id, SensorConfig c) in Sensors)
+        {
+            c.Id = id;
+            if (c.Slot is < 0 or >= SpeedFanLayout.Slots)
+            {
+                c.Slot = null;
+            }
+        }
+    }
+}

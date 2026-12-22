@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Shots</AssemblyName>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
+    <ProjectReference Include="../../src/SensorPlus/SensorPlus.csproj" />
+  </ItemGroup>
+</Project>

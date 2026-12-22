@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Sensor-Plus</AssemblyName>
+    <RootNamespace>SensorPlus</RootNamespace>
+    <Product>Sensor Plus</Product>
+    <Description>Sensor Plus by DeathWalkeR</Description>
+    <ApplicationIcon>Assets/SensorPlus.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.24" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SensorPlus.Core/SensorPlus.Core.csproj" />
+    <AvaloniaResource Include="Assets/**" />
+    <EmbeddedResource Include="../../out/plugin/x64/SensorPlus.dll" LogicalName="plugin-x64" />
+    <EmbeddedResource Include="../../out/plugin/x86/SensorPlus.dll" LogicalName="plugin-x86" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shots" />
+  </ItemGroup>
+</Project>

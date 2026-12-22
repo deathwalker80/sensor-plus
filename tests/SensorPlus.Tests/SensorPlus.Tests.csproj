@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/SensorPlus.Core/SensorPlus.Core.csproj" />
+    <Compile Include="../../tools/Shots/DemoSource.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,112 @@
+namespace SensorPlus.Core;
+
+/// <summary>What a sensor gets the first time it is seen.</summary>
+public static class Defaults
+{
+    /// <summary>Limits written by the maker of the part, not something measured now.</summary>
+    public static bool IsLimit(Reading r) =>
+        r.Kind == SensorKind.Temperature
+        && (r.Name.Contains("Warning", StringComparison.OrdinalIgnoreCase)
+            || r.Name.Contains("Critical", StringComparison.OrdinalIgnoreCase)
+            || r.Name.Contains("Limit", StringComparison.OrdinalIgnoreCase)
+            || r.Name.Contains("Resolution", StringComparison.OrdinalIgnoreCase)
+            || r.Name.Contains("Distance to TjMax", StringComparison.OrdinalIgnoreCase));
+
+    public static SensorConfig For(Reading r, int order)
+    {
+        (double? wanted, double? warning) = Thresholds(r);
+        return new SensorConfig
+        {
+            Id = r.Id,
+            Order = order,
+            Hidden = IsLimit(r),
+            NoSlot = IsLimit(r),
+            Wanted = wanted,
+            Warning = warning,
+        };
+    }
+
+    private static (double?, double?) Thresholds(Reading r)
+    {
+        if (r.Kind != SensorKind.Temperature || IsLimit(r))
+        {
+            return (null, null);
+        }
+        bool memory = r.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase);
+        bool hotSpot = r.Name.Contains("Hot Spot", StringComparison.OrdinalIgnoreCase);
+        return r.Class switch
+        {
+            HardwareClass.Cpu => (85, 95),
+            HardwareClass.Gpu => memory || hotSpot ? (90, 100) : (75, 85),
+            HardwareClass.Storage => r.Id.Contains("nvme", StringComparison.OrdinalIgnoreCase)
+                || r.Hardware.Contains("nvme", StringComparison.OrdinalIgnoreCase) ? (65, 75) : (50, 60),
+            _ => (null, null),
+        };
+    }
+
+    /// <summary>First choice for the big tiles: CPU, GPU, then fans that are turning and disks, up to six.</summary>
+    public static IReadOnlyList<Reading> Pins(IReadOnlyList<Reading> all)
+    {
+        var pins = new List<Reading>();
+        void Add(Reading? r)
+        {
+            if (r != null && pins.Count < 6 && !pins.Contains(r))
+            {
+                pins.Add(r);
+            }
+        }
+        IEnumerable<Reading> Temps(HardwareClass c) =>
+            all.Where(r => r.Class == c && r.Kind == SensorKind.Temperature && r.Value.HasValue && !IsLimit(r));
+
+        Add(Temps(HardwareClass.Cpu).FirstOrDefault(r => r.Name.Contains("Tctl/Tdie") || r.Name.Contains("Package"))
+            ?? Temps(HardwareClass.Cpu).FirstOrDefault());
+        Add(Temps(HardwareClass.Gpu).FirstOrDefault());
+        foreach (Reading r in all.Where(r => r.Kind == SensorKind.Fan && r.Value > 0 && r.Class == HardwareClass.Motherboard).Take(2))
+        {
+            Add(r);
+        }
+        foreach (Reading r in Temps(HardwareClass.Storage).OrderByDescending(r => r.Value))
+        {
+            Add(r);
+        }
+        return pins;
+    }
+
+    /// <summary>
+    /// Gives the first free place to the sensors that never had one. A place once given is never moved: skins point to it.
+    /// </summary>
+    public static bool AssignSlots(Settings settings, IReadOnlyList<Reading> all)
+    {
+        bool changed = false;
+        foreach (SensorKind kind in new[] { SensorKind.Temperature, SensorKind.Fan, SensorKind.Voltage })
+        {
+            var ids = all.Where(r => r.Kind == kind).Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string part = "/" + kind.ToString().ToLowerInvariant() + "/";
+            // sensors not present now (a disk unplugged) keep their place
+            HashSet<int> used = settings.Sensors.Values
+                .Where(c => c.Slot.HasValue && (ids.Contains(c.Id) || c.Id.Contains(part, StringComparison.OrdinalIgnoreCase)))
+                .Select(c => c.Slot!.Value).ToHashSet();
+            int next = 0;
+            foreach (Reading r in all.Where(r => r.Kind == kind))
+            {
+                SensorConfig c = settings.Sensors[r.Id];
+                if (c.Slot.HasValue || c.NoSlot)
+                {
+                    continue;
+                }
+                while (used.Contains(next))
+                {
+                    next++;
+                }
+                if (next >= SpeedFanLayout.Slots)
+                {
+                    break;
+                }
+                c.Slot = next;
+                used.Add(next);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+}

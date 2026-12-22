@@ -1,0 +1,67 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
+using SensorPlus.Core;
+using SensorPlus.UI;
+
+namespace SensorPlus;
+
+public sealed class App : Application
+{
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            Start(desktop);
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void Start(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        Settings settings = Settings.Load(Settings.DefaultPath);
+        L.English = settings.Language is { } lang
+            ? lang == "en"
+            : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "it";
+        var engine = new Engine(new LhmSource(settings.RamModules), settings, Settings.DefaultPath);
+        var window = new MainWindow(engine, settings);
+        var tray = new Tray(window, () => Quit(desktop, window, engine));
+        tray.Selected = () => settings.TraySensor;
+        window.Tray = tray;
+        engine.Updated += s => Dispatcher.UIThread.Post(() =>
+        {
+            window.Display(s);
+            tray.Display(s);
+        });
+        desktop.ShutdownRequested += (_, _) => window.AllowClose = true;
+        desktop.Exit += (_, _) =>
+        {
+            tray.Dispose();
+            engine.Dispose();
+        };
+        window.ExitRequested += () => Quit(desktop, window, engine);
+        var listener = new Thread(() =>
+        {
+            while (Program.ShowRequest!.WaitOne())
+            {
+                Dispatcher.UIThread.Post(window.BringUp);
+            }
+        }) { IsBackground = true, Name = "Show requests" };
+        listener.Start();
+        engine.Start();
+        if (!Program.StartHidden && !settings.StartHidden)
+        {
+            window.Show();
+        }
+    }
+
+    private static void Quit(IClassicDesktopStyleApplicationLifetime desktop, MainWindow window, Engine engine)
+    {
+        window.AllowClose = true;
+        desktop.Shutdown();
+    }
+}
