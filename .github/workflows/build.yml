@@ -13,15 +13,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64 wixl zip
+      # the package servers sometimes stop answering: three tries of four minutes
+      - run: for i in 1 2 3; do sudo timeout 240 sh -c 'apt-get update -q && apt-get install -yq gcc-mingw-w64 wixl zip' && exit 0; sleep 5; done; exit 1
       - run: ./build.sh
       - run: dotnet publish tests/SensorPlus.Tests -c Release -r win-x64 --self-contained -o out/tests && cp -r out/plugin out/tests/
       - uses: actions/upload-artifact@v4
@@ -38,6 +44,7 @@ jobs:
 
   windows:
     needs: build
+    timeout-minutes: 30
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
