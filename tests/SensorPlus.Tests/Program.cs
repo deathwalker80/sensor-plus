@@ -75,11 +75,10 @@ if (args.Length == 3 && args[0] == "--dashboard")
                 {
                     live.Remove(board, p.Slot);
                 }
-                var before = board.Pieces.Select(p => p.Slot).ToHashSet();
                 board.Pieces.Clear();
                 board.Theme = "amber";
                 Fill("gauges");
-                board.Pieces.ForEach(p => Show(p, before.Contains(p.Slot)));
+                board.Pieces.ForEach(p => Show(p, true));
                 break;
             case "minimal":
                 board.Pieces.ForEach(p => live.Remove(board, p.Slot));
