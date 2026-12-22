@@ -28,10 +28,13 @@ public sealed class App : Application
             ? lang == "en"
             : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "it";
         var engine = new Engine(new LhmSource(settings.RamModules), settings, Settings.DefaultPath);
-        var window = new MainWindow(engine, settings);
+        var updater = new Updater(settings);
+        var window = new MainWindow(engine, settings, updater);
         var tray = new Tray(window, () => Quit(desktop, window, engine));
         tray.Selected = () => settings.TraySensor;
         window.Tray = tray;
+        updater.Changed += () => tray.Offer(updater.Found, updater.Install);
+        updater.Leaving += () => Quit(desktop, window, engine);
         engine.Updated += s => Dispatcher.UIThread.Post(() =>
         {
             window.Display(s);
@@ -53,6 +56,8 @@ public sealed class App : Application
         }) { IsBackground = true, Name = "Show requests" };
         listener.Start();
         engine.Start();
+        updater.Start();
+        Task.Run(WindowsTools.FollowProgram);
         if (!Program.StartHidden && !settings.StartHidden)
         {
             window.Show();

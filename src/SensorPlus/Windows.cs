@@ -34,6 +34,16 @@ public static class WindowsTools
     public static bool StartsWithWindows() =>
         OperatingSystem.IsWindows() && Run("schtasks.exe", "/query", "/tn", TaskName).code == 0;
 
+    /// <summary>The program was moved, or installed after having been tried from the zip: the start with Windows follows it.</summary>
+    public static void FollowProgram()
+    {
+        (int code, string output) = Run("schtasks.exe", "/query", "/tn", TaskName, "/xml");
+        if (code == 0 && !output.Contains(SecurityElement.Escape(Environment.ProcessPath!)!, StringComparison.OrdinalIgnoreCase))
+        {
+            SetStartWithWindows(true);
+        }
+    }
+
     /// <summary>
     /// A task of the user, with highest privileges so that Windows does not ask at every start. Written as XML because the
     /// plain command would stop the program after three days and would not start it on battery.

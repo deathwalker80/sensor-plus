@@ -45,6 +45,8 @@ sensors with the same name. When Sensor Plus is closed the plugin gives 0.
   the stable 0.9.6 lacks later fixes for the Nuvoton NCT6701D and for NVMe temperatures. PawnIO is the only driver used.
 - A disk is recognised by its model, not by its Windows number, so plugging in another disk does not mix names up.
 - RAM modules, USB controllers, network cards and power supplies are not read. RAM modules can be turned on in Settings.
+- Once a day it asks GitHub if there is a newer version. Nothing is installed until you press "Update", and the file is
+  checked against the SHA-256 GitHub gives for it. The check can be turned off in Settings.
 - Settings: `%LOCALAPPDATA%\Sensor-Plus\settings.json`. The hardware report saved from Settings holds serial numbers: do
   not publish it.
 

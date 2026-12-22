@@ -13,6 +13,7 @@ public sealed class Tray : IDisposable
     private readonly TrayIcon _icon;
     private readonly NativeMenuItem _open = new();
     private readonly NativeMenuItem _exit = new();
+    private NativeMenuItem? _update;
     private readonly WindowIcon _plain;
     private string _shown = "";
 
@@ -36,6 +37,18 @@ public sealed class Tray : IDisposable
     {
         _open.Header = L.T("Apri Sensor Plus", "Open Sensor Plus");
         _exit.Header = L.T("Esci", "Exit");
+    }
+
+    /// <summary>A newer version: one more line in the menu, for who keeps the window closed.</summary>
+    public void Offer(Update? update, Action install)
+    {
+        if (update == null || _update != null)
+        {
+            return;
+        }
+        _update = new NativeMenuItem(L.T($"Aggiorna alla {update.Version}", $"Update to {update.Version}"));
+        _update.Click += (_, _) => install();
+        _icon.Menu!.Items.Insert(1, _update);
     }
 
     public void Display(Snapshot s)

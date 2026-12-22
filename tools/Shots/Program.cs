@@ -35,7 +35,8 @@ foreach ((string name, int w, int h) in screens)
         var settings = new Settings();
         var source = new DemoSource();
         var engine = new Engine(source, settings, file);
-        var window = new MainWindow(engine, settings, true) { Width = w, Height = h, MinHeight = 400 };
+        var updater = new Updater(settings);
+        var window = new MainWindow(engine, settings, updater, true) { Width = w, Height = h, MinHeight = 400 };
         window.Show();
         void Turn(int n)
         {
@@ -105,6 +106,9 @@ foreach ((string name, int w, int h) in screens)
             Console.WriteLine($"typing left alone: {kept}, name saved and shown: {saved}");
             cut += kept && saved ? 0 : 1;
         }
+        window.Go(2);
+        updater.Preview(new Update(new Version(0, 2, 0), "", "", "", ""));
+        Shot("6-update");
         window.AllowClose = true;
         window.Close();
         File.Delete(file);

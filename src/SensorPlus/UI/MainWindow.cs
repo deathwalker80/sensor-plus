@@ -19,10 +19,12 @@ public sealed class MainWindow : Window
     private IPage[] _pages = [];
     private int _current;
     private (Border dot, TextBlock text)[] _state = [];
+    private readonly Border _news = new() { BorderBrush = Look.Accent, BorderThickness = new Thickness(0, 0, 0, 1), Background = Look.Panel, Padding = new Thickness(18, 7), IsVisible = false };
 
     internal const int HistoryLength = 300;
 
     public Engine Engine { get; }
+    public Updater Updater { get; }
     public bool AllowClose { get; set; }
     public Tray? Tray { get; set; }
     public Snapshot? Last { get; private set; }
@@ -32,8 +34,10 @@ public sealed class MainWindow : Window
 
     public event Action? ExitRequested;
 
-    public MainWindow(Engine engine, Settings settings, bool demo = false)
+    public MainWindow(Engine engine, Settings settings, Updater updater, bool demo = false)
     {
+        Updater = updater;
+        updater.Changed += News;
         Demo = demo;
         Engine = engine;
         _settings = settings;
@@ -183,16 +187,38 @@ public sealed class MainWindow : Window
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         body.Children.Add(side);
         body.Children.Add(_page.At(1));
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        (_news.Parent as Panel)?.Children.Remove(_news);
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
         root.Children.Add(new Border { Child = header, BorderBrush = Look.Edge, BorderThickness = new Thickness(0, 0, 0, 1) });
-        root.Children.Add(body.At(0, 1));
-        root.Children.Add(foot.At(0, 2));
+        root.Children.Add(_news.At(0, 1));
+        root.Children.Add(body.At(0, 2));
+        root.Children.Add(foot.At(0, 3));
         Content = root;
+        News();
         Go(_current);
         if (Last != null)
         {
             State(Last);
         }
+    }
+
+    /// <summary>Line under the header when there is a newer version: it stays out of the way of who is working.</summary>
+    private void News()
+    {
+        _news.IsVisible = Updater.Found != null;
+        if (Updater.Found is not { } update)
+        {
+            return;
+        }
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 14 };
+        TextBlock text = Look.Text(Updater.Message.Length > 0 ? Updater.Message
+            : L.T($"È uscita Sensor Plus {update.Version}.", $"Sensor Plus {update.Version} is out."), null, true);
+        text.Foreground = Updater.Problem ? Look.Warn : Look.Ink;
+        g.Children.Add(text);
+        g.Children.Add(Look.Buttons(
+            Look.Button(L.T("Aggiorna", "Update"), Updater.Install, "primary"),
+            Look.Button(L.T("Leggi le novità", "What is new"), () => Updater.OpenPage(update.Page))).At(1));
+        _news.Child = g;
     }
 
     public void Display(Snapshot s)

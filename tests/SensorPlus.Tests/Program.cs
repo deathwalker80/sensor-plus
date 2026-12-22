@@ -184,6 +184,67 @@ string[] cfg =
     }
 }
 
+{
+    const string home = "https://github.com/deathwalker80/sensor-plus/";
+    string sum = new('a', 64);
+    string Json(string tag, string file, string url, string digest) =>
+        $$"""{"tag_name":"{{tag}}","assets":[{"name":"SHA256SUMS.txt","browser_download_url":"x"},{"name":"{{file}}","browser_download_url":"{{url}}","digest":"{{digest}}"}]}""";
+    var now = new Version(0, 1, 0, 0);
+    bool Refused(string json)
+    {
+        try
+        {
+            Updates.Newer(json, now, true);
+            return false;
+        }
+        catch (Exception e) when (e is FormatException or FileNotFoundException)
+        {
+            return true;
+        }
+    }
+    string good = Json("v0.2.0", "Sensor-Plus-0.2.0.msi", home + "releases/download/v0.2.0/Sensor-Plus-0.2.0.msi", "sha256:" + sum);
+    Check("update: newer version offered", Updates.Newer(good, now, true) is { File: "Sensor-Plus-0.2.0.msi" } u && u.Sha256 == sum && u.Version == new Version(0, 2, 0));
+    Check("update: 0.10.0 is newer than 0.9.0", Updates.Newer(good.Replace("0.2.0", "0.10.0"), new Version(0, 9, 0), true) != null);
+    Check("update: same or older version, nothing", Updates.Newer(good.Replace("0.2.0", "0.1.0"), now, true) == null && Updates.Newer(good, new Version(0, 3, 0), true) == null);
+    Check("update: file from elsewhere, without SHA-256 or missing, refused", Refused(good.Replace(home, "https://example.com/"))
+        && Refused(good.Replace("sha256:", "md5:")) && Refused(good.Replace(".msi", ".exe")) && Refused(good.Replace("v0.2.0", "next")));
+
+    // a small server on this PC: the file is kept only if its SHA-256 is the one announced
+    byte[] content = new byte[300_000];
+    Random.Shared.NextBytes(content);
+    using var listener = new System.Net.HttpListener();
+    int port = 20000 + Random.Shared.Next(20000);
+    listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+    listener.Start();
+    Task serving = Task.Run(async () =>
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            System.Net.HttpListenerContext c = await listener.GetContextAsync();
+            c.Response.ContentLength64 = content.Length;
+            await c.Response.OutputStream.WriteAsync(content);
+            c.Response.Close();
+        }
+    });
+    using var http = new HttpClient();
+    string real = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content));
+    int last = 0;
+    var file1 = new Update(new Version(0, 2, 0), "", "a.msi", $"http://127.0.0.1:{port}/a", real);
+    string saved = await Updates.Download(http, file1, folder, p => last = p);
+    Check("update: download whole, 100%", File.ReadAllBytes(saved).SequenceEqual(content) && last == 100);
+    bool refused = false;
+    try
+    {
+        await Updates.Download(http, file1 with { File = "b.msi", Sha256 = sum }, folder, _ => { });
+    }
+    catch (InvalidDataException)
+    {
+        refused = !File.Exists(Path.Combine(folder, "b.msi"));
+    }
+    Check("update: wrong SHA-256, file deleted", refused);
+    await serving;
+}
+
 Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "all passed" : failed + " failed");
 return failed;

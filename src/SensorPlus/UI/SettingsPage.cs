@@ -16,6 +16,7 @@ internal sealed class SettingsPage : IPage
     private readonly StackPanel _importChoice = new() { Spacing = 8, IsVisible = false };
     private readonly TextBlock _reportOutcome = Look.Text("", "dim", true);
     private readonly TextBlock _startOutcome = Look.Text("", null, true);
+    private readonly TextBlock _updateOutcome = Look.Text("", "dim", true);
 
     public Control View { get; }
 
@@ -101,8 +102,29 @@ internal sealed class SettingsPage : IPage
                 })),
             _reportOutcome);
 
+        _updateOutcome.IsVisible = false;
+        StackPanel updateCard = Look.Column(8, Look.Text(L.T("Aggiornamenti", "Updates"), "h2"),
+            Look.Check(L.T("Controlla una volta al giorno se c'è una versione nuova", "Check once a day for a newer version"),
+                settings.CheckUpdates, on => _window.Engine.Change(s => s.CheckUpdates = on)),
+            Look.Text(L.T("Chiede a GitHub qual è l'ultima versione. Si installa solo se premi Aggiorna.",
+                "It asks GitHub which version is the latest. It is installed only if you press Update."), "dim", true),
+            Look.Buttons(Look.Button(L.T("Controlla adesso", "Check now"), () => _window.Updater.Check(true))),
+            _updateOutcome);
+        void Told()
+        {
+            if (_window.Updater.Found == null && _window.Updater.Message.Length > 0)
+            {
+                Outcome(_updateOutcome, _window.Updater.Message, !_window.Updater.Problem);
+            }
+            else
+            {
+                _updateOutcome.IsVisible = false;
+            }
+        }
+        _window.Updater.Changed += Told;
+
         var left = Look.Column(12, Look.Card(driverCard), Look.Card(importCard), Look.Card(reportCard));
-        var right = Look.Column(12, Look.Card(readCard), Look.Card(windowCard));
+        var right = Look.Column(12, Look.Card(readCard), Look.Card(windowCard), Look.Card(updateCard));
         if (settings.LoadProblem is { } problem)
         {
             TextBlock t = Look.Text(L.T("Le impostazioni salvate non si leggevano: ne resta una copia in settings.json.bad. ",

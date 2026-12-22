@@ -15,6 +15,9 @@ public sealed class Settings
     public bool SpeedFanBlock { get; set; } = true;
     public bool PluginBlock { get; set; } = true;
 
+    /// <summary>Asks GitHub once a day if there is a newer version.</summary>
+    public bool CheckUpdates { get; set; } = true;
+
     /// <summary>RAM modules are read over the SMBus, shared with RGB programs: off unless asked.</summary>
     public bool RamModules { get; set; }
 
