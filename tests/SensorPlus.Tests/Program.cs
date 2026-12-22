@@ -525,6 +525,8 @@ string[] cfg =
     string Closed(string x, string y, int left, int top) => string.Join(',', Dashboard.MakeLayout($"[A]\nActive=1\nWindowX={x}\nWindowY={y}\n", left, top, new HashSet<string>(), screens).Closed);
     Check("dashboard: places written as Rainmeter does", Closed("100%", "0", 0, 0) == "" && Closed("50%", "10%", 1000, 0) == "A" && Closed("20R@2", "5@2", 1517, 1440) == "A"
         && Closed("100%@2", "50%@2", 1517, 1440) == "A" && Closed("5@2", "5@2", 1517, 1440) == "" && Closed("odd", "5", 0, 0) == "");
+    Check("dashboard: a skin never moved, by its own place", Dashboard.MakeLayout("[A]\nActive=2\n", 0, 0, new HashSet<string>(), [new(0, 0, 1920, 1080)],
+        (config, n, key) => (config, n, key) switch { ("A", 2, "DefaultWindowX") => "50%", ("A", 2, "DefaultWindowY") => "50%", ("A", 2, "DefaultAnchorY") => "50%", _ => null }).Closed is ["A"]);
     string data = Path.Combine(folder, "Rainmeter");
     string skins = Path.Combine(folder, "Skins");
     Directory.CreateDirectory(data);

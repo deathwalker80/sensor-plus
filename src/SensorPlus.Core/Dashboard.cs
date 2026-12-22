@@ -176,7 +176,8 @@ public static class Dashboard
     /// <summary>
     /// The layout: everything open now stays, except skins that begin inside the area of the dashboard, on that monitor.
     /// </summary>
-    public static (string Text, IReadOnlyList<string> Closed) MakeLayout(string rainmeterIni, int left, int top, IReadOnlySet<string> skins, IReadOnlyList<Area> monitors)
+    public static (string Text, IReadOnlyList<string> Closed) MakeLayout(string rainmeterIni, int left, int top, IReadOnlySet<string> skins, IReadOnlyList<Area> monitors,
+        Func<string, int, string, string?>? own = null)
     {
         List<(string Name, List<string> Lines)> sections = [("", [])];
         foreach (string l in rainmeterIni.TrimStart('\uFEFF').ReplaceLineEndings("\n").Split('\n'))
@@ -194,13 +195,17 @@ public static class Dashboard
         var closed = new List<string>();
         foreach ((string name, List<string> lines) in sections.Skip(1).Where(s => !s.Name.Equals("Rainmeter", StringComparison.OrdinalIgnoreCase)))
         {
-            string? Get(string key) => lines.FirstOrDefault(l => l.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))?[(key.Length + 1)..].Trim();
+            string? Get(string key) => Value(lines, key);
+            // never moved by the user: the place is the one written in the skin itself
+            string? Place(string key) => Get(key) ?? own?.Invoke(name, int.TryParse(Get("Active"), out int file) ? file : 0, "Default" + key);
+            // held by its middle or its end, a skin begins before the place written
+            int before = (Place("AnchorY") ?? "0").Trim('0', '%', 'R', 'r') == "" ? 0 : 150;
             int active = lines.FindIndex(l => l.StartsWith("Active=", StringComparison.OrdinalIgnoreCase));
-            if (active < 0 || Get("Active") is null or "0" || Position(Get("WindowX"), monitors, false) is not { } x || Position(Get("WindowY"), monitors, true) is not { } y)
+            if (active < 0 || Get("Active") is null or "0" || Position(Place("WindowX"), monitors, false) is not { } x || Position(Place("WindowY"), monitors, true) is not { } y)
             {
                 continue;
             }
-            if (x >= left + FirstColumn - 20 && x < left + Width && y >= top - 20 && y < top + Height)
+            if (x >= left + FirstColumn - 20 && x < left + Width && y >= top - 20 && y < top + Height + before)
             {
                 lines[active] = "Active=0";
                 closed.Add(name);
@@ -221,6 +226,21 @@ public static class Dashboard
             b.Append($"[SensorPlus\\{skin}]\nActive=1\nWindowX={left + x}\nWindowY={top + y}\nClickThrough=0\nDraggable=0\nSnapEdges=0\nKeepOnScreen=0\nAlwaysOnTop={level}\nLoadOrder=0\n\n");
         }
         return (b.ToString().TrimEnd('\n').Replace("\n", "\r\n") + "\r\n", closed);
+    }
+
+    private static string? Value(IEnumerable<string> lines, string key) =>
+        lines.FirstOrDefault(l => l.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))?[(key.Length + 1)..].Trim();
+
+    /// <summary>An option written in the skin: "file" counts its .ini files in alphabetical order, from 1, as Rainmeter does.</summary>
+    private static string? InSkin(string skinsFolder, string config, int file, string key)
+    {
+        string folder = Path.Combine(skinsFolder, config.Replace('\\', Path.DirectorySeparatorChar));
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+        string[] files = Directory.GetFiles(folder, "*.ini").Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        return file >= 1 && file <= files.Length ? Value(File.ReadLines(files[file - 1]), key) : null;
     }
 
     /// <summary>
@@ -291,7 +311,8 @@ public static class Dashboard
         }
         Write(Path.Combine(skinsFolder, "SensorPlus"), files);
         var skins = Places.Select(p => p.Skin).Where(s => s != "Cooling" || files.ContainsKey("Cooling/Cooling.ini")).ToHashSet();
-        (string layout, IReadOnlyList<string> closed) = MakeLayout(text, left, top, skins, monitors);
+        (string layout, IReadOnlyList<string> closed) = MakeLayout(text, left, top, skins, monitors,
+            (config, file, key) => InSkin(skinsFolder, config, file, key));
         string own = Path.Combine(rainmeterData, "Layouts", Layout);
         Directory.CreateDirectory(own);
         File.WriteAllText(Path.Combine(own, "Rainmeter.ini"), layout, Encoding.Unicode);

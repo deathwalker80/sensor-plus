@@ -35,6 +35,7 @@ $info.RedirectStandardOutput = $true
 $p = [System.Diagnostics.Process]::Start($info)
 $saved = $p.StandardOutput.ReadLine()
 Write-Host $saved
+Get-Content "$data\Rainmeter.ini"
 if ($saved -notlike "saved: Before Sensor Plus*") { throw "layout not saved" }
 # runner programs on the screen would hide the skins, which stay on the desktop
 (New-Object -ComObject Shell.Application).MinimizeAll()
