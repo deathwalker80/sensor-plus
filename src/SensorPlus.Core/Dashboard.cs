@@ -17,7 +17,7 @@ public static class Dashboard
     /// The layout: everything open now stays, except skins that begin inside the area of the dashboard, on that monitor.
     /// </summary>
     public static (string Text, IReadOnlyList<string> Closed) MakeLayout(string rainmeterIni, Board board, Func<Piece, (int Width, int Height)> size, IReadOnlyList<Area> monitors,
-        Func<string, int, string, string?>? own = null)
+        Func<string, int, string, string?>? own = null, bool close = true)
     {
         List<(string Name, List<string> Lines)> sections = [("", [])];
         foreach (string l in rainmeterIni.TrimStart('\uFEFF').ReplaceLineEndings("\n").Split('\n'))
@@ -51,7 +51,7 @@ public static class Dashboard
             {
                 continue;
             }
-            if (x >= board.Left + fromX && x < board.Left + toX && y >= board.Top + fromY && y < board.Top + toY + before)
+            if (close && x >= board.Left + fromX && x < board.Left + toX && y >= board.Top + fromY && y < board.Top + toY + before)
             {
                 lines[active] = "Active=0";
                 closed.Add(name);
@@ -190,6 +190,20 @@ public static class Dashboard
             written++;
         }
         return written;
+    }
+
+    /// <summary>
+    /// The layout "Sensor Plus" as the editor has the dashboard now, with everything else as it is. The places come from the board:
+    /// Rainmeter 5 writes the ones it is told only some seconds later.
+    /// </summary>
+    public static void Remember(string rainmeterData, Board board)
+    {
+        string folder = Path.Combine(rainmeterData, "Layouts", Layout);
+        if (Directory.Exists(folder))
+        {
+            string text = System.IO.File.ReadAllText(Path.Combine(rainmeterData, "Rainmeter.ini"));
+            System.IO.File.WriteAllText(Path.Combine(folder, "Rainmeter.ini"), MakeLayout(text, board, _ => (0, 0), [], null, false).Text, Encoding.Unicode);
+        }
     }
 
     /// <summary>

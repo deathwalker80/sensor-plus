@@ -20,7 +20,7 @@ $data = "$env:APPDATA\Rainmeter"
 Start-Process $exe
 for ($i = 0; $i -lt 30 -and -not (Test-Path "$data\Rainmeter.ini"); $i++) { Start-Sleep 1 }
 Start-Sleep 5
-Get-Process Rainmeter | Out-Null
+Write-Host "Rainmeter $((Get-Process Rainmeter).Path | ForEach-Object { (Get-Item $_).VersionInfo.FileVersion })"
 $skins = ((Get-Content "$data\Rainmeter.ini") -match '^SkinPath=')[0].Substring(9)
 Write-Host "skins: $skins"
 New-Item -ItemType Directory -Force "$data\Plugins" | Out-Null
@@ -54,8 +54,10 @@ foreach ($step in "alarm", "move", "theme", "gauges", "minimal") {
     $a = (Say $step).Split(' ')
     Write-Host "  $($w.ElapsedMilliseconds) ms"
     if ($a[0] -ne "done") { throw "$step failed" }
-    Start-Sleep 7
+    Start-Sleep 4
     Shot "dashboard-$step"
+    # Rainmeter 5 writes the places it is told up to ten seconds later
+    Start-Sleep 9
     $now = Get-Content "$data\Rainmeter.ini" -Raw
     $slot = '{0:00}' -f [int]$a[1]
     if ($now -notmatch "\[SensorPlus\\Pieces\\$slot\]([^\[]*)") { throw "piece $slot not found" }

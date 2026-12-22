@@ -66,6 +66,9 @@ public sealed class Board
     public int Height { get; set; } = 480;
     public int Left { get; set; }
     public int Top { get; set; }
+
+    /// <summary>Height of the taskbar on this monitor: ready-made pieces stay above it.</summary>
+    public int Taskbar { get; set; }
     public string Theme { get; set; } = "ice";
 
     /// <summary>Degrees, for the theme "own".</summary>
@@ -82,6 +85,9 @@ public sealed class Board
         Converters = { new JsonStringEnumConverter() },
     };
 
+    [JsonIgnore]
+    public int Floor => Height - Taskbar;
+
     public string Write() => JsonSerializer.Serialize(this, Json);
 
     /// <summary>From a file, maybe of another person: everything is brought inside its limits.</summary>
@@ -96,6 +102,7 @@ public sealed class Board
     {
         Width = Math.Clamp(Width, 320, 16384);
         Height = Math.Clamp(Height, 200, 16384);
+        Taskbar = Math.Clamp(Taskbar, 0, Height / 4);
         Hue = double.IsFinite(Hue) ? (Hue % 360 + 360) % 360 : 205;
         Theme ??= "ice";
         Pieces = (Pieces ?? []).Where(p => p != null && Enum.IsDefined(p.Kind)).Take(Piece.Most).ToList();

@@ -30,10 +30,10 @@ if (args.Length == 3 && args[0] == "--dashboard")
     File.Delete(path);
     using var engine = new Engine(source, new Settings { IntervalSeconds = 1 }, path);
     IReadOnlyList<SensorState> all = engine.Tick().Sensors;
-    var board = new Board { Width = 1920, Height = 1080 };
+    var board = new Board { Width = 1920, Height = 1080, Taskbar = 48 };
     void Fill(string model)
     {
-        foreach (Piece p in BoardModels.Make(model, BoardSensors.For(all), true, board.Width, board.Height))
+        foreach (Piece p in BoardModels.Make(model, BoardSensors.For(all), true, board.Width, board.Floor))
         {
             board.Add(p);
         }
@@ -693,6 +693,12 @@ string[] cfg =
     Check("dashboard: installed again, nothing to save and nothing twice", Dashboard.Install(data, skins, files, board, Size, DateTime.Now, false, screens) is (null, { Count: 0 })
         && File.ReadAllText(Path.Combine(data, "Layouts", "Sensor Plus", "Rainmeter.ini")) == made && Dashboard.Write(Path.Combine(skins, "SensorPlus"), files) == 0);
     Check("dashboard: pieces dragged on the desktop are found again", Dashboard.ReadPlaces(made.Replace("WindowX=2344", "WindowX=2300"), board) is var places && places[1] == (783, 0) && places.Count == board.Pieces.Count);
+    Piece shifted = board.Pieces[1];
+    shifted.X += 11;
+    Dashboard.Remember(data, board);
+    Check("dashboard: the layout follows the editor, and closes nothing", File.ReadAllText(Path.Combine(data, "Layouts", "Sensor Plus", "Rainmeter.ini")) is var follows
+        && Dashboard.ReadPlaces(follows, board)[shifted.Slot] == (shifted.X, shifted.Y) && follows.Contains("[Ageo\\Date]\r\nActive=1"));
+    shifted.X -= 11;
     Check("dashboard: the one of the first builds gives way", !Dashboard.MakeLayout("[SensorPlus\\Planet]\nActive=1\nWindowX=2174\nWindowY=1440\n", board, Size, screens).Text.Contains("Planet"));
 }
 

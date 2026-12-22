@@ -62,6 +62,7 @@ public sealed class LiveBoard : IDisposable
     private readonly string _data;
     private readonly Func<string, bool> _send;
     private volatile bool _stop;
+    private volatile Board? _last;
     private int _busy;
 
     public string? Problem { get; private set; }
@@ -78,15 +79,16 @@ public sealed class LiveBoard : IDisposable
     public bool Idle => _waiting.IsEmpty && Volatile.Read(ref _busy) == 0;
 
     /// <summary>The piece was moved: only its place is sent.</summary>
-    public void Move(Board board, Piece p) => Put(p.Slot, new Change(board, p.Copy(), null, false, false));
+    public void Move(Board board, Piece p) => Put(p.Slot, new Change(board.Copy(), p.Copy(), null, false, false));
 
     /// <summary>The piece shows something else, or is new.</summary>
-    public void Show(Board board, Piece p, Scene scene, bool isNew = false) => Put(p.Slot, new Change(board, p.Copy(), scene, true, isNew));
+    public void Show(Board board, Piece p, Scene scene, bool isNew = false) => Put(p.Slot, new Change(board.Copy(), p.Copy(), scene, true, isNew));
 
-    public void Remove(Board board, int slot) => Put(slot, new Change(board, null, null, false, false));
+    public void Remove(Board board, int slot) => Put(slot, new Change(board.Copy(), null, null, false, false));
 
     private void Put(int slot, Change c)
     {
+        _last = c.Board;
         _waiting.AddOrUpdate(slot, c, (_, before) => c.Piece == null || c.Files ? c with { New = c.New || (before.New && c.Piece != null) || (before.Piece == null && c.Piece != null) }
             : before.Piece == null ? c : before with { Piece = c.Piece, Board = c.Board });
         _wake.Set();
@@ -159,11 +161,7 @@ public sealed class LiveBoard : IDisposable
     {
         try
         {
-            string layout = Path.Combine(_data, "Layouts", Dashboard.Layout);
-            if (Directory.Exists(layout))
-            {
-                File.Copy(Path.Combine(_data, "Rainmeter.ini"), Path.Combine(layout, "Rainmeter.ini"), true);
-            }
+            Dashboard.Remember(_data, _last!);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

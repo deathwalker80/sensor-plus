@@ -44,6 +44,7 @@ internal sealed class DashboardPage : IPage
     private bool _unsaved;
     private string _signature = "";
     private DateTime _iniTime;
+    private DateTime _quiet;
     private string _asked = "";
     private (TextBox X, TextBox Y)? _places;
 
@@ -242,7 +243,17 @@ internal sealed class DashboardPage : IPage
 
     private bool Real => _onRainmeter && !Preview;
 
-    private LiveBoard Link => _link ??= new LiveBoard(WindowsTools.RainmeterData, WindowsTools.SkinsFolder(), RainmeterLink.Send);
+    /// <summary>Whoever asks for it is about to send something: for a while the places in Rainmeter's file can be older than these.</summary>
+    private LiveBoard Link
+    {
+        get
+        {
+            _quiet = DateTime.UtcNow.AddSeconds(12);
+            return Linked;
+        }
+    }
+
+    private LiveBoard Linked => _link ??= new LiveBoard(WindowsTools.RainmeterData, WindowsTools.SkinsFolder(), RainmeterLink.Send);
 
     // --- what the page shows
 
@@ -282,7 +293,7 @@ internal sealed class DashboardPage : IPage
             {
                 DateTime time = File.GetLastWriteTimeUtc(ini);
                 on = _onRainmeter && time == _iniTime;
-                if (time != _iniTime && (_link == null || _link.Idle) && !Canvas.Dragging)
+                if (time != _iniTime && DateTime.UtcNow > _quiet && !Canvas.Dragging)
                 {
                     _iniTime = time;
                     string text = File.ReadAllText(ini);
@@ -371,7 +382,7 @@ internal sealed class DashboardPage : IPage
             _board = new Board();
             Place(_board, Screen());
             (string? cpu, List<(string Sensor, string Name)> fans) old = OperatingSystem.IsWindows() && !Preview ? WindowsTools.OldDashboard() : (null, []);
-            foreach (Piece p in BoardModels.Make("planet", BoardSensors.For(all, old.cpu), L.English, _board.Width, _board.Height))
+            foreach (Piece p in BoardModels.Make("planet", BoardSensors.For(all, old.cpu), L.English, _board.Width, _board.Floor))
             {
                 if (p.Kind == PieceKind.Fan && old.fans.FirstOrDefault(f => f.Sensor == p.Sensor) is { Name.Length: > 0 } before)
                 {
@@ -624,7 +635,7 @@ internal sealed class DashboardPage : IPage
         then.Pieces.Clear();
         // the CPU temperature and the names chosen before go on
         string? cpu = _board.Pieces.FirstOrDefault(p => p.Kind is PieceKind.Planet or PieceKind.Gauge)?.Sensor;
-        foreach (Piece p in BoardModels.Make(name, BoardSensors.For(Sensors, cpu), L.English, then.Width, then.Height))
+        foreach (Piece p in BoardModels.Make(name, BoardSensors.For(Sensors, cpu), L.English, then.Width, then.Floor))
         {
             if (p.Kind == PieceKind.Fan && _board.Pieces.FirstOrDefault(o => o.Kind == PieceKind.Fan && o.Sensor == p.Sensor)?.Label is { } label)
             {
@@ -713,7 +724,7 @@ internal sealed class DashboardPage : IPage
         }).ToList();
         for (int x = 24; x + s.PixelWidth <= _board.Width - 10; x += 20)
         {
-            for (int y = Math.Max(20, _board.Height - BoardModels.Height + 20); y + s.PixelHeight <= _board.Height - 10; y += 20)
+            for (int y = Math.Max(20, _board.Floor - BoardModels.Height + 20); y + s.PixelHeight <= _board.Floor - 10; y += 20)
             {
                 var r = new Rect(x, y, s.PixelWidth, s.PixelHeight);
                 if (taken.All(t => !t.Intersects(r)))
@@ -1010,12 +1021,13 @@ internal sealed class DashboardPage : IPage
     private static void Place(Board b, Avalonia.Platform.Screen? s)
     {
         PixelRect r = Preview ? new PixelRect(0, 0, b.Width, b.Height) : s?.Bounds ?? new PixelRect(0, 0, 1920, 1080);
+        int bar = Preview || s == null ? 0 : Math.Max(0, r.Bottom - s.WorkingArea.Bottom);
         foreach (Piece p in b.Pieces)
         {
             p.X += (r.Width - b.Width) / 2;
-            p.Y += r.Height - b.Height;
+            p.Y += r.Height - bar - b.Floor;
         }
-        (b.Left, b.Top, b.Width, b.Height) = (r.X, r.Y, r.Width, r.Height);
+        (b.Left, b.Top, b.Width, b.Height, b.Taskbar) = (r.X, r.Y, r.Width, r.Height, bar);
     }
 
     private void Monitor()
@@ -1092,9 +1104,9 @@ internal sealed class DashboardPage : IPage
         foreach (Piece p in then.Pieces)
         {
             p.X += (_board!.Width - then.Width) / 2;
-            p.Y += _board.Height - then.Height;
+            p.Y += _board.Floor - then.Floor;
         }
-        (then.Left, then.Top, then.Width, then.Height, then.Locked) = (_board!.Left, _board.Top, _board.Width, _board.Height, _board.Locked);
+        (then.Left, then.Top, then.Width, then.Height, then.Taskbar, then.Locked) = (_board!.Left, _board.Top, _board.Width, _board.Height, _board.Taskbar, _board.Locked);
         BoardSensors usual = BoardSensors.For(Sensors);
         int missing = 0;
         string? Mine(string? id)
@@ -1154,7 +1166,7 @@ internal sealed class DashboardPage : IPage
             });
             _onDesk.Clear();
             _onDesk.UnionWith(_board.Pieces.Select(p => p.Slot));
-            _iniTime = default;
+            _iniTime = _quiet = default;
             string text = loaded ? L.T("La plancia è sul desktop: ogni modifica si vede subito.", "The dashboard is on the desktop: every change is seen at once.")
                 : L.T("Plancia pronta, ma Rainmeter è chiuso: aprilo e premi di nuovo il pulsante.", "Dashboard ready, but Rainmeter is closed: open it and press the button again.");
             if (saved != null)
@@ -1177,7 +1189,7 @@ internal sealed class DashboardPage : IPage
     {
         string name = _window.Engine.Ask(s => s.DashboardBefore)!;
         bool done = WindowsTools.LoadLayout(name);
-        _iniTime = default;
+        _iniTime = _quiet = default;
         Tell(done ? L.T($"Caricata la disposizione \"{name}\". La plancia resta qui, pronta da rimettere.", $"Layout \"{name}\" loaded. The dashboard stays here, ready to be put back.")
             : L.T("Rainmeter è chiuso.", "Rainmeter is closed."), done);
     }
