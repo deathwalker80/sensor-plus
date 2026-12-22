@@ -43,6 +43,8 @@ Write-Host $saved
 if ($saved -notlike "saved: Before Sensor Plus*") { throw "layout not saved" }
 # runner programs on the screen would hide the skins, which stay on the desktop
 (New-Object -ComObject Shell.Application).MinimizeAll()
+# PowerShell puts an encoding mark before the first word: it goes with a word that means nothing
+Say "ready" | Out-Null
 if ((Say "open") -ne "True") { throw "Rainmeter does not answer" }
 Start-Sleep 12
 Shot "dashboard"

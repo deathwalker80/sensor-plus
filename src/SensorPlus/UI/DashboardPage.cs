@@ -326,6 +326,20 @@ internal sealed class DashboardPage : IPage
         _back.IsVisible = true;
     }
 
+    /// <summary>For the preview tool: a monitor of another shape.</summary>
+    internal void PretendMonitor(int width, int height)
+    {
+        foreach (Piece p in _board!.Pieces)
+        {
+            p.X += (width - _board.Width) / 2;
+            p.Y += height - _board.Height;
+        }
+        (_board.Width, _board.Height) = (width, height);
+        All();
+        Shape();
+        Details();
+    }
+
     private void Follow(string ini)
     {
         bool some = false;
@@ -922,7 +936,7 @@ internal sealed class DashboardPage : IPage
         var sizes = new Grid { ColumnDefinitions = new ColumnDefinitions("*,42"), ColumnSpacing = 8 };
         sizes.Children.Add(size);
         sizes.Children.Add(percent.At(1));
-        Row(L.T("Grandezza", "Size"), sizes, 200);
+        Row(L.T("Grandezza", "Size"), sizes, 240);
         TextBox px = Number(p.X.ToString(CultureInfo.InvariantCulture), null, v => To(v, null));
         TextBox py = Number(p.Y.ToString(CultureInfo.InvariantCulture), null, v => To(null, v));
         void To(double? x, double? y)
@@ -1016,6 +1030,7 @@ internal sealed class DashboardPage : IPage
         Wallpaper();
         All();
         Shape();
+        Details();
     }
 
     private void Wallpaper()

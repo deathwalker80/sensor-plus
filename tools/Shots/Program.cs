@@ -196,6 +196,8 @@ foreach ((string name, int w, int h) in screens)
             Console.WriteLine($"piece dragged and undone: {undone} ({x0},{y0} {x1},{y1} {back.X},{back.Y}), resized {grown}% and undone: {again == 100}, sensor added: {added}, saved: {kept}");
             cut += undone && grown > 100 && again == 100 && added && kept ? 0 : 1;
         }
+        plancia.PretendMonitor(2560, 1440);
+        Shot("a-dashboard-tall");
         window.Go(6);
         Turn(1);
         Shot("b-accuracy-closed");
