@@ -39,7 +39,19 @@ public sealed record Reading(
     string Name,
     SensorKind Kind,
     string Unit,
-    double? Value);
+    double? Value,
+    string? Drive = null);
+
+/// <summary>What a disk says about its own state. Drive: its letters ("C:", "D: E:"), null when it has none.</summary>
+public sealed record DiskState(string Id, string Model, string? Drive, DiskHealth Health, string? Reason);
+
+public enum DiskHealth
+{
+    Unknown,
+    Good,
+    Caution,
+    Bad,
+}
 
 /// <summary>What the user (or the import) decided about one sensor. Saved in the settings file.</summary>
 public sealed class SensorConfig
@@ -50,6 +62,12 @@ public sealed class SensorConfig
     public double Offset { get; set; }
     public double? Wanted { get; set; }
     public double? Warning { get; set; }
+
+    /// <summary>Alarm at this value or below: a pump that stops, a fan that slows down.</summary>
+    public double? Low { get; set; }
+
+    /// <summary>The low threshold of a pump was proposed once: if the user takes it away it does not come back.</summary>
+    public bool LowProposed { get; set; }
 
     /// <summary>Position (0-31) in the SpeedFan-compatible block, one numbering for each of temperatures, fans, voltages.</summary>
     public int? Slot { get; set; }
@@ -81,15 +99,18 @@ public sealed class SensorState
     /// <summary>The motherboard has another sensor with this name, on its other chip.</summary>
     public bool SameName { get; init; }
 
+    /// <summary>The alarm is about a value too low, not too high.</summary>
+    public bool TooLow => Value is { } v && Config.Low is { } low && v <= low;
+
     public AlarmState Alarm
     {
         get
         {
-            if (Value is not { } v || (Config.Wanted is null && Config.Warning is null))
+            if (Value is not { } v || (Config.Wanted is null && Config.Warning is null && Config.Low is null))
             {
                 return AlarmState.None;
             }
-            if (Config.Warning is { } w && v >= w)
+            if ((Config.Warning is { } w && v >= w) || TooLow)
             {
                 return AlarmState.Alarm;
             }
@@ -122,7 +143,7 @@ public static class Names
         if (r.Class == HardwareClass.Storage
             && (r.Name == "Temperature" || r.Name.StartsWith("Temperature #", StringComparison.Ordinal)))
         {
-            return r.Hardware + r.Name["Temperature".Length..];
+            return (r.Drive == null ? "" : r.Drive + " ") + r.Hardware + r.Name["Temperature".Length..];
         }
         if (r.Class == HardwareClass.Gpu && r.Name.StartsWith("GPU ", StringComparison.Ordinal))
         {
@@ -139,6 +160,9 @@ public interface ISensorSource : IDisposable
     void Open();
 
     IReadOnlyList<Reading> Read();
+
+    /// <summary>State of the disks at the last reading.</summary>
+    IReadOnlyList<DiskState> Disks { get; }
 
     /// <summary>False: the driver does not answer, CPU and motherboard cannot be read.</summary>
     bool DriverReady { get; }

@@ -351,7 +351,7 @@ internal sealed class SensorsPage : IPage
     private SensorState? Find(string? id) => _window.Last?.Sensors.FirstOrDefault(x => x.Raw.Id == id);
 
     private string Mark(SensorState s) =>
-        string.Join('|', s.Raw.Id, s.Config.Alias, s.Config.Wanted, s.Config.Warning, s.Config.Offset, s.Config.Slot,
+        string.Join('|', s.Raw.Id, s.Config.Alias, s.Config.Wanted, s.Config.Warning, s.Config.Low, s.Config.Offset, s.Config.Slot,
             s.Config.Pinned, s.Config.Hidden, _settings.TraySensor == s.Raw.Id);
 
     private void Live(SensorState s)
@@ -390,8 +390,15 @@ internal sealed class SensorsPage : IPage
         name.MaxLength = PluginLayout.NameChars - 1;
 
         var numbers = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 8 };
-        numbers.Children.Add(Labelled(L.T("Desiderato", "Wanted"), NumberBox(c.Wanted, v => Set(x => x.Wanted = v))));
-        numbers.Children.Add(Labelled(L.T("Allarme", "Alarm"), NumberBox(c.Warning, v => Set(x => x.Warning = v))).At(1));
+        if (s.Raw.Kind == SensorKind.Fan)
+        {
+            numbers.Children.Add(Labelled(L.T("Allarme sotto", "Alarm below"), NumberBox(c.Low, v => Set(x => (x.Low, x.LowProposed) = (v, true)))));
+        }
+        else
+        {
+            numbers.Children.Add(Labelled(L.T("Desiderato", "Wanted"), NumberBox(c.Wanted, v => Set(x => x.Wanted = v))));
+        }
+        numbers.Children.Add(Labelled(s.Raw.Kind == SensorKind.Fan ? L.T("Allarme sopra", "Alarm above") : L.T("Allarme", "Alarm"), NumberBox(c.Warning, v => Set(x => x.Warning = v))).At(1));
         numbers.Children.Add(Labelled(L.T("Correzione", "Offset"), NumberBox(c.Offset == 0 ? null : c.Offset, v => Set(x => x.Offset = v ?? 0))).At(2));
 
         _heading = Look.Text(s.Name, "h2");

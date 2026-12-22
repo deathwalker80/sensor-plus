@@ -6,7 +6,7 @@ name: Build and try on Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   workflow_dispatch:
   workflow_call:
 
@@ -23,6 +23,11 @@ jobs:
           dotnet-version: "10.0.x"
       - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64 wixl zip
       - run: ./build.sh
+      - run: dotnet publish tests/SensorPlus.Tests -c Release -r win-x64 --self-contained -o out/tests && cp -r out/plugin out/tests/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: out/tests
       - uses: actions/upload-artifact@v4
         with:
           name: packages
@@ -42,6 +47,16 @@ jobs:
           path: packages
       - shell: powershell
         run: ./tests/windows/try.ps1 -Packages packages -Shots shots
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests
+          path: tests-exe
+      - name: The same tests, on Windows
+        shell: pwsh
+        run: ./tests-exe/SensorPlus.Tests.exe
+      - name: The dashboard, in the real Rainmeter
+        shell: powershell
+        run: ./tests/windows/dashboard.ps1 -Tests tests-exe -Shots shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

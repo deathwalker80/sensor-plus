@@ -15,6 +15,7 @@ Directory.CreateDirectory(dir);
 AppBuilder.Configure<App>().UseSkia().WithInterFont()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 SettingsPage.Preview = true;
+HistoryPage.AtOnce = true;
 
 // room of the window in points: screen / scale, minus taskbar (48) and title bar (32)
 (string name, int w, int h)[] screens =
@@ -36,7 +37,10 @@ foreach ((string name, int w, int h) in screens)
         var source = new DemoSource();
         var engine = new Engine(source, settings, file);
         var updater = new Updater(settings);
-        var window = new MainWindow(engine, settings, updater, true) { Width = w, Height = h, MinHeight = 400 };
+        string past = Path.Combine(Path.GetTempPath(), "sp-" + Guid.NewGuid().ToString("N"));
+        Past(past);
+        var keeper = new Keeper(engine, past);
+        var window = new MainWindow(engine, settings, updater, keeper, true) { Width = w, Height = h, MinHeight = 400 };
         window.Show();
         void Turn(int n)
         {
@@ -63,20 +67,22 @@ foreach ((string name, int w, int h) in screens)
         source.DriverReady = false;
         Turn(1);
         Shot("0-no-driver");
-        window.Go(2);
+        window.Go(6);
         Shot("0-no-driver-settings");
+        window.Go(3);
+        Shot("0-no-driver-fans");
         window.Go(0);
         source.DriverReady = true;
         Turn(1);
         page.Select("/nvme/lexar-ssd-nm790-2tb/temperature/0");
         Turn(1);
         Shot("1-sensors");
-        window.Go(1);
+        window.Go(4);
         Shot("2-rainmeter");
-        window.Go(2);
+        window.Go(6);
         if (args.Length > 1)
         {
-            var importer = (SettingsPage)Page(2);
+            var importer = (SettingsPage)Page(6);
             importer.Import(args[1]);
             Turn(1);
             Shot("3-settings-import");
@@ -84,7 +90,7 @@ foreach ((string name, int w, int h) in screens)
             Turn(1);
         }
         Shot("3-settings");
-        window.Go(1);
+        window.Go(4);
         Turn(1);
         Shot("4-rainmeter-imported");
         window.Go(0);
@@ -106,11 +112,66 @@ foreach ((string name, int w, int h) in screens)
             Console.WriteLine($"typing left alone: {kept}, name saved and shown: {saved}");
             cut += kept && saved ? 0 : 1;
         }
+        window.Go(1);
+        Turn(2);
+        Shot("7-disks");
         window.Go(2);
+        var history = (HistoryPage)Page(2);
+        history.Choose("/lpc/nct6701d/0/temperature/0", true);
+        history.Range(24);
+        history.Chart.Point(history.Chart.Bounds.Width * 0.55);
+        Shot("8-history");
+        window.Go(3);
+        var fans = (FansPage)Page(3);
+        Turn(1);
+        Shot("9-fans");
+        fans.Select("/lpc/nct6701d/0/control/6");
+        Shot("9-fans-pump");
+        fans.Select("/lpc/nct6701d/0/control/1");
+        window.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("primary") && b.IsEffectivelyVisible).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Shot("9-fans-question");
+        fans.Select("/lpc/nct6701d/0/control/1");
+        if (name == screens[0].name && !english)
+        {
+            // a point dragged with readings coming in: it stays in the hand, between its neighbours, and is saved when let go
+            CurveEditor curve = fans.Curve;
+            FanPoint p = FanCurve.Usual()[2];
+            curve.Press(curve.Place(p), null);
+            curve.Drag(curve.Place(new FanPoint { Temperature = 66, Percent = 72 }));
+            Turn(3);
+            bool held = curve.Dragging;
+            Shot("9-fans-drag");
+            curve.Drag(curve.Place(new FanPoint { Temperature = 5, Percent = 200 }));
+            curve.Drop();
+            FanPoint got = settings.Fans["/lpc/nct6701d/0/control/1"].Points[2];
+            bool right = held && got is { Temperature: 56, Percent: 85 };
+            Console.WriteLine($"curve point dragged: {right}");
+            cut += right ? 0 : 1;
+        }
+        window.Go(5);
+        Turn(1);
+        Shot("a-dashboard");
+        var alarmOnly = new Window { Width = 400, SizeToContent = SizeToContent.Height, Content = AlarmWindow.Body(
+            [new AlarmEvent(DateTime.Now, true, "x", "AIO Pump", SensorKind.Fan, "RPM", 0, 500, true)], () => { }, () => { }, () => { }) };
+        alarmOnly.Show();
+        Dispatcher.UIThread.RunJobs();
+        if (name == screens[0].name)
+        {
+            alarmOnly.CaptureRenderedFrame()!.Save(Path.Combine(dir, $"{(english ? "en" : "it")}-alarm.png"));
+        }
+        foreach (string t in Cut(alarmOnly))
+        {
+            Console.WriteLine("alarm: " + t);
+            cut++;
+        }
+        alarmOnly.Close();
+        window.Go(6);
         updater.Preview(new Update(new Version(0, 2, 0), "", "", "", ""));
         Shot("6-update");
         window.AllowClose = true;
         window.Close();
+        keeper.Dispose();
+        Directory.Delete(past, true);
         File.Delete(file);
 
         object Page(int i) => ((System.Collections.IList)typeof(MainWindow)
@@ -119,6 +180,30 @@ foreach ((string name, int w, int h) in screens)
 }
 Console.WriteLine(cut == 0 ? "no cut texts" : cut + " cut texts");
 return cut == 0 ? 0 : 1;
+
+// two days of invented readings, with an evening off and an alarm
+static void Past(string folder)
+{
+    var store = new HistoryStore(folder);
+    var source = new DemoSource();
+    var engine = new Engine(source, new Settings(), Path.Combine(Path.GetTempPath(), "sp-past.json"));
+    IReadOnlyList<SensorState> sensors = engine.Tick().Sensors.Where(HistoryStore.Worth).ToList();
+    DateTime now = DateTime.Now;
+    for (int i = 2 * 1440; i > 0; i--)
+    {
+        if (i is > 700 and < 1100)
+        {
+            continue;
+        }
+        double play = i is > 200 and < 420 ? 1 : 0;
+        store.Add(sensors.Select((s, n) => new SensorState { Raw = s.Raw, Config = s.Config,
+            Value = s.Raw.Value + Math.Sin(i / 40.0 + n) * 2 + Math.Sin(i / 7.0 + n) + play * (s.Raw.Kind == SensorKind.Fan ? 300 : s.Raw.Class == HardwareClass.Storage ? 6 : 24) }).ToList(), now.AddMinutes(-i), 30);
+    }
+    store.Flush(30);
+    var e = new AlarmEvent(now.AddMinutes(-260), true, "x", "RTX 4090", SensorKind.Temperature, "°C", 86.2, 85, false);
+    store.Write(e);
+    store.Write(e with { Begins = false, Time = now.AddMinutes(-251), Value = 79 });
+}
 
 // Text wider than its room (dots at the end), or a control outside the one that holds it.
 static IEnumerable<string> Cut(Window w)

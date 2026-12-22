@@ -21,6 +21,21 @@ public sealed class Settings
     /// <summary>RAM modules are read over the SMBus, shared with RGB programs: off unless asked.</summary>
     public bool RamModules { get; set; }
 
+    public bool AlarmWindow { get; set; } = true;
+    public bool AlarmSound { get; set; } = true;
+
+    /// <summary>One line a minute for each sensor worth it, kept for this many days. 0: nothing is written.</summary>
+    public int HistoryDays { get; set; } = 30;
+
+    /// <summary>Off until the user turns it on: the fans belong to the BIOS.</summary>
+    public bool FanControl { get; set; }
+    public Dictionary<string, FanSetting> Fans { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public DashboardChoice? Dashboard { get; set; }
+
+    /// <summary>Rainmeter layout saved before the dashboard was installed.</summary>
+    public string? DashboardBefore { get; set; }
+
     /// <summary>Rules the automatic numbers were given with.</summary>
     public int SlotRules { get; set; }
 
@@ -88,6 +103,12 @@ public sealed class Settings
     private void Normalize()
     {
         IntervalSeconds = Math.Clamp(IntervalSeconds, MinInterval, MaxInterval);
+        HistoryDays = Math.Clamp(HistoryDays, 0, 365);
+        Fans = new Dictionary<string, FanSetting>(Fans ?? [], StringComparer.OrdinalIgnoreCase);
+        foreach (FanSetting f in Fans.Values)
+        {
+            f.Points = FanCurve.Clean(f.Points);
+        }
         Sensors = new Dictionary<string, SensorConfig>(Sensors ?? [], StringComparer.OrdinalIgnoreCase);
         foreach ((string id, SensorConfig c) in Sensors)
         {

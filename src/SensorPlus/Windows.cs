@@ -102,22 +102,70 @@ public static class WindowsTools
     public static string? PluginVersion() =>
         File.Exists(PluginFile) ? FileVersionInfo.GetVersionInfo(PluginFile).FileVersion : null;
 
-    /// <summary>Rainmeter's own bits decide the plugin's: read from the header of its program file.</summary>
-    private static bool RainmeterIs32Bit()
+    /// <summary>Folder of the program, from the registry; null when Rainmeter was not installed by its installer.</summary>
+    private static string? RainmeterProgram()
     {
         foreach (string key in new[] { @"SOFTWARE\Rainmeter", @"SOFTWARE\WOW6432Node\Rainmeter" })
         {
             using RegistryKey? k = Registry.LocalMachine.OpenSubKey(key);
             if (k?.GetValue("") is string folder && File.Exists(Path.Combine(folder, "Rainmeter.exe")))
             {
-                using FileStream f = File.OpenRead(Path.Combine(folder, "Rainmeter.exe"));
-                using var r = new BinaryReader(f);
-                f.Position = 0x3C;
-                f.Position = r.ReadInt32() + 4;
-                return r.ReadUInt16() == 0x14C;
+                return Path.Combine(folder, "Rainmeter.exe");
             }
         }
-        return false;
+        return null;
+    }
+
+    public static Stream DashboardModels() => typeof(WindowsTools).Assembly.GetManifestResourceStream("dashboard")
+        ?? throw new InvalidOperationException("dashboard");
+
+    /// <summary>CPU sensor of a dashboard already installed: the user may have chosen it by hand in the skin.</summary>
+    public static string? DashboardCpuSensor()
+    {
+        string ini = Path.Combine(SkinsFolder(), "SensorPlus", "Planet", "Planet.ini");
+        return File.Exists(ini) ? File.ReadLines(ini).FirstOrDefault(l => l.StartsWith("CpuTempSensor=", StringComparison.Ordinal))?["CpuTempSensor=".Length..].Trim() : null;
+    }
+
+    /// <summary>Returns the name of the layout saved, null if the dashboard was already there.</summary>
+    public static (string? Saved, IReadOnlyList<string> Closed, bool Loaded) InstallDashboard(Dictionary<string, byte[]> files, int left, int top, bool english)
+    {
+        if (!RainmeterFound())
+        {
+            throw new InvalidOperationException(english ? "Rainmeter not found for this user." : "Rainmeter non trovato per questo utente.");
+        }
+        if (PluginVersion() == null)
+        {
+            InstallPlugin();
+        }
+        (string? saved, IReadOnlyList<string> closed) = Core.Dashboard.Install(RainmeterData, SkinsFolder(), files, left, top, DateTime.Now, english);
+        return (saved, closed, LoadLayout(Core.Dashboard.Layout));
+    }
+
+    public static bool LayoutExists(string name) => File.Exists(Path.Combine(RainmeterData, "Layouts", name, "Rainmeter.ini"));
+
+    /// <summary>Asks the Rainmeter already open. False: it is closed, and starting it from here would give it administrator rights.</summary>
+    public static bool LoadLayout(string name)
+    {
+        if (RainmeterProgram() is not { } exe || Process.GetProcessesByName("Rainmeter").Length == 0)
+        {
+            return false;
+        }
+        using Process? p = Process.Start(new ProcessStartInfo(exe, $"!LoadLayout \"{name}\"") { UseShellExecute = false });
+        return true;
+    }
+
+    /// <summary>Rainmeter's own bits decide the plugin's: read from the header of its program file.</summary>
+    private static bool RainmeterIs32Bit()
+    {
+        if (RainmeterProgram() is not { } exe)
+        {
+            return false;
+        }
+        using FileStream f = File.OpenRead(exe);
+        using var r = new BinaryReader(f);
+        f.Position = 0x3C;
+        f.Position = r.ReadInt32() + 4;
+        return r.ReadUInt16() == 0x14C;
     }
 
     public static void InstallPlugin()

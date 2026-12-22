@@ -29,7 +29,10 @@ public sealed class App : Application
             : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "it";
         var engine = new Engine(new LhmSource(settings.RamModules), settings, Settings.DefaultPath);
         var updater = new Updater(settings);
-        var window = new MainWindow(engine, settings, updater);
+        var keeper = new Keeper(engine);
+        var window = new MainWindow(engine, settings, updater, keeper);
+        AlarmWindow? alarm = null;
+        keeper.Alarmed += () => Dispatcher.UIThread.Post(() => alarm = AlarmWindow.Tell(alarm, keeper, engine, window));
         var tray = new Tray(window, () => Quit(desktop, window, engine));
         tray.Selected = () => settings.TraySensor;
         window.Tray = tray;
@@ -45,6 +48,7 @@ public sealed class App : Application
         {
             tray.Dispose();
             engine.Dispose();
+            keeper.Dispose();
         };
         window.ExitRequested += () => Quit(desktop, window, engine);
         var listener = new Thread(() =>

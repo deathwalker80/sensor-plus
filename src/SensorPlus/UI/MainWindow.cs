@@ -25,6 +25,7 @@ public sealed class MainWindow : Window
 
     public Engine Engine { get; }
     public Updater Updater { get; }
+    internal Keeper Keeper { get; }
     public bool AllowClose { get; set; }
     public Tray? Tray { get; set; }
     public Snapshot? Last { get; private set; }
@@ -34,8 +35,9 @@ public sealed class MainWindow : Window
 
     public event Action? ExitRequested;
 
-    public MainWindow(Engine engine, Settings settings, Updater updater, bool demo = false)
+    internal MainWindow(Engine engine, Settings settings, Updater updater, Keeper keeper, bool demo = false)
     {
+        Keeper = keeper;
         Updater = updater;
         updater.Changed += News;
         Demo = demo;
@@ -104,6 +106,9 @@ public sealed class MainWindow : Window
         }
     }
 
+    /// <summary>Shows a sensor in the Sensors page.</summary>
+    public void Choose(string id) => ((SensorsPage)_pages[0]).Select(id);
+
     public void SetLanguage(bool english)
     {
         L.English = english;
@@ -121,11 +126,16 @@ public sealed class MainWindow : Window
             old.Children.Remove(_page);
         }
         _nav.Clear();
-        _pages = [new SensorsPage(this, _settings), new RainmeterPage(this, _settings), new SettingsPage(this, _settings)];
+        _pages = [new SensorsPage(this, _settings), new DisksPage(), new HistoryPage(this), new FansPage(this), new RainmeterPage(this, _settings),
+            new DashboardPage(this), new SettingsPage(this, _settings)];
         string[] names =
         [
             L.T("Sensori", "Sensors"),
+            L.T("Dischi", "Disks"),
+            L.T("Storico", "History"),
+            L.T("Ventole", "Fans"),
             "Rainmeter",
+            L.T("Plancia", "Dashboard"),
             L.T("Impostazioni", "Settings"),
         ];
 

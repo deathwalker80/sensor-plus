@@ -11,7 +11,10 @@ public enum BlockState
 }
 
 public sealed record Snapshot(IReadOnlyList<SensorState> Sensors, DateTime Time, BlockState SpeedFan, BlockState Plugin,
-    string? Problem, bool DriverReady = true);
+    string? Problem, bool DriverReady = true)
+{
+    public IReadOnlyList<DiskState> Disks { get; init; } = [];
+}
 
 /// <summary>Reads on its own thread, applies the user's choices, publishes the two blocks, tells who listens.</summary>
 public sealed class Engine : IDisposable
@@ -61,6 +64,15 @@ public sealed class Engine : IDisposable
             _settings.Save(_settingsPath);
         }
         _wake.Set();
+    }
+
+    /// <summary>Looks at the settings while nobody changes them.</summary>
+    public T Ask<T>(Func<Settings, T> question)
+    {
+        lock (_lock)
+        {
+            return question(_settings);
+        }
     }
 
     public void ResetRanges()
@@ -128,7 +140,7 @@ public sealed class Engine : IDisposable
                 () => SpeedFanLayout.Build(states));
             BlockState pl = Publish(ref _plugin, _settings.PluginBlock, PluginLayout.MapName, PluginLayout.Size,
                 PluginLayout.SequenceAt, () => PluginLayout.Build(states, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady);
+            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady) { Disks = _source.Disks };
         }
         Updated?.Invoke(snapshot);
         return snapshot;
@@ -147,6 +159,7 @@ public sealed class Engine : IDisposable
             }
         }
         changed |= Defaults.AssignSlots(_settings, readings);
+        changed |= Defaults.WatchPumps(_settings, readings);
         // chosen again when the driver starts to answer: without it the CPU and the fans could not be proposed
         string basis = "2 " + (_source.DriverReady ? "driver" : "no driver");
         if (_settings.PinsBasis != basis && readings.Any(r => r.Value.HasValue))

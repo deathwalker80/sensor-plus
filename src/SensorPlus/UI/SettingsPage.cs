@@ -91,6 +91,23 @@ internal sealed class SettingsPage : IPage
             Look.Check(L.T("La X riduce vicino all'orologio invece di uscire", "The X hides near the clock instead of exiting"),
                 settings.CloseToTray, on => _window.Engine.Change(s => s.CloseToTray = on)));
 
+        var days = new ComboBox { Width = 130, HorizontalAlignment = HorizontalAlignment.Left };
+        int[] choices = [0, 7, 30, 90, 365];
+        foreach (int d in choices)
+        {
+            days.Items.Add(d == 0 ? L.T("mai", "never") : d + L.T(" giorni", " days"));
+        }
+        days.SelectedIndex = Math.Max(0, Array.FindIndex(choices, d => d >= settings.HistoryDays));
+        days.SelectionChanged += (_, _) => _window.Engine.Change(s => s.HistoryDays = choices[days.SelectedIndex]);
+        var keep = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        keep.Children.Add(Look.Text(L.T("Conserva lo storico per", "Keep the history for")));
+        keep.Children.Add(days.At(1));
+        StackPanel alarmCard = Look.Column(4, Look.Text(L.T("Allarmi e storico", "Alarms and history"), "h2"),
+            Look.Check(L.T("Mostra una finestrella quando scatta un allarme", "Show a small window when an alarm begins"),
+                settings.AlarmWindow, on => _window.Engine.Change(s => s.AlarmWindow = on)),
+            Look.Check(L.T("Con un suono", "With a sound"), settings.AlarmSound, on => _window.Engine.Change(s => s.AlarmSound = on)),
+            keep);
+
         StackPanel reportCard = Look.Column(10, Look.Text(L.T("Diagnostica", "Diagnostics"), "h2"),
             Look.Text(L.T("Il rapporto completo dell'hardware contiene i numeri di serie: resta sul PC, non pubblicarlo.",
                 "The full hardware report holds serial numbers: it stays on the PC, do not publish it."), "dim", true),
@@ -123,7 +140,7 @@ internal sealed class SettingsPage : IPage
         }
         _window.Updater.Changed += Told;
 
-        var left = Look.Column(12, Look.Card(driverCard), Look.Card(importCard), Look.Card(reportCard));
+        var left = Look.Column(12, Look.Card(driverCard), Look.Card(importCard), Look.Card(alarmCard), Look.Card(reportCard));
         var right = Look.Column(12, Look.Card(readCard), Look.Card(windowCard), Look.Card(updateCard));
         if (settings.LoadProblem is { } problem)
         {

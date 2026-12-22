@@ -1,15 +1,19 @@
 using System.Runtime.InteropServices;
+using DiskInfoToolkit.Smart;
 using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.Hardware.Storage;
 using Microsoft.Win32.SafeHandles;
 
 namespace SensorPlus.Core;
 
-/// <summary>Reads the hardware through LibreHardwareMonitor (MPL-2.0). Read only: no control is ever set from here.</summary>
+/// <summary>Reads the hardware through LibreHardwareMonitor (MPL-2.0). No control is ever set from here: see FanGuard.</summary>
 public sealed class LhmSource(bool ramModules) : ISensorSource
 {
     private Computer? _computer;
 
     public bool DriverReady { get; private set; }
+
+    public IReadOnlyList<DiskState> Disks { get; private set; } = [];
 
     /// <summary>Asked to the driver itself: installed but stopped is as good as missing.</summary>
     public static bool DriverAnswers()
@@ -52,11 +56,19 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
             return [];
         }
         var list = new List<Reading>();
+        var disks = new List<DiskState>();
         var models = new Dictionary<string, int>();
         foreach (IHardware h in computer.Hardware.OrderBy(h => ClassOf(h.HardwareType)))
         {
-            Collect(h, h, DiskId(h, models), list);
+            string? diskId = DiskId(h, models);
+            string? drive = h is StorageDevice d ? Letters(d) : null;
+            Collect(h, h, diskId, drive, list);
+            if (diskId != null)
+            {
+                disks.Add(State(diskId, h, drive));
+            }
         }
+        Disks = disks;
         return list;
     }
 
@@ -79,7 +91,27 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         return n == 1 ? id : id + "-" + n;
     }
 
-    private void Collect(IHardware h, IHardware top, string? diskId, List<Reading> list)
+    private static string? Letters(StorageDevice d)
+    {
+        string all = string.Join(' ', d.Storage.Partitions.Where(p => p.DriveLetter.HasValue && char.IsAsciiLetter(p.DriveLetter.Value))
+            .Select(p => char.ToUpperInvariant(p.DriveLetter!.Value) + ":").Distinct().Order());
+        return all.Length == 0 ? null : all;
+    }
+
+    private static DiskState State(string id, IHardware h, string? drive)
+    {
+        var storage = (h as StorageDevice)?.Storage;
+        DiskHealth health = storage?.HealthStatus switch
+        {
+            StorageHealthStatus.Good => DiskHealth.Good,
+            StorageHealthStatus.Caution or StorageHealthStatus.Warning => DiskHealth.Caution,
+            StorageHealthStatus.Bad => DiskHealth.Bad,
+            _ => DiskHealth.Unknown,
+        };
+        return new DiskState(id, h.Name, drive, health, string.IsNullOrWhiteSpace(storage?.HealthStatusReason) ? null : storage.HealthStatusReason);
+    }
+
+    private void Collect(IHardware h, IHardware top, string? diskId, string? drive, List<Reading> list)
     {
         try
         {
@@ -104,11 +136,11 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
             {
                 id = diskId + id[own.Length..];
             }
-            list.Add(new Reading(id, top.Name, ClassOf(top.HardwareType), s.Name, kind, unit, value));
+            list.Add(new Reading(id, top.Name, ClassOf(top.HardwareType), s.Name, kind, unit, value, drive));
         }
         foreach (IHardware sub in h.SubHardware)
         {
-            Collect(sub, top, null, list);
+            Collect(sub, top, null, drive, list);
         }
     }
 

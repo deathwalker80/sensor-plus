@@ -51,8 +51,26 @@ public static class Defaults
         };
     }
 
+    public static bool IsPump(string name) => name.Contains("Pump", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A pump seen turning gets an alarm for when it stops: with liquid cooling it is the fault that does most harm.</summary>
+    public static bool WatchPumps(Settings settings, IReadOnlyList<Reading> all)
+    {
+        bool changed = false;
+        foreach (Reading r in all.Where(r => r.Kind == SensorKind.Fan && r.Value > 800 && IsPump(r.Name)))
+        {
+            SensorConfig c = settings.Sensors[r.Id];
+            if (!c.LowProposed)
+            {
+                (c.Low, c.LowProposed) = (c.Low ?? 500, true);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
     /// <summary>Graphics inside the CPU: AMD calls it "Radeon(TM) Graphics", Intel "UHD", "HD" or "Iris".</summary>
-    private static bool IsIntegrated(string gpu) =>
+    public static bool IsIntegrated(string gpu) =>
         gpu.EndsWith("Graphics", StringComparison.OrdinalIgnoreCase)
         || gpu.Contains(" UHD ", StringComparison.OrdinalIgnoreCase)
         || gpu.Contains(" HD Graphics ", StringComparison.OrdinalIgnoreCase)

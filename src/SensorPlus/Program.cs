@@ -14,6 +14,11 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--fans"])
+        {
+            // the process that holds the fans: see FanGuard
+            return new FanGuard(new LhmFanPort(), Console.In, Console.Out, Path.Combine(Settings.DefaultFolder, "fans.active"), TimeSpan.FromSeconds(12)).Run();
+        }
         using var single = new Mutex(true, MutexName, out bool first);
         if (!first)
         {
