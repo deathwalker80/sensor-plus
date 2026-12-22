@@ -150,7 +150,12 @@ public sealed class LiveBoard : IDisposable
         {
             Dictionary<string, byte[]> files = Skin.Files(p, c.Scene);
             Dashboard.Write(_skins, files);
-            _send(c.New ? $"!ActivateConfig {config} \"{Dashboard.File}\"" : "!Refresh " + config);
+            if (c.New)
+            {
+                _send($"!ActivateConfig {config} \"{Dashboard.File}\"");
+            }
+            // also after opening it: one taken away and put back at once is still open, with what it showed before
+            _send("!Refresh " + config);
             Skin.Sweep(Path.Combine(_skins, "Pieces", slot.ToString("00")), files.Keys);
             if (c.New)
             {

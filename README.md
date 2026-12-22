@@ -42,9 +42,23 @@ sensors with the same name. When Sensor Plus is closed the plugin gives 0.
 
 ## Dashboard
 
-Dashboard page > "Install the dashboard": a planet with CPU, graphics card, memory and disks around it, fans whose blades turn
-at the pace of the real ones, network, music and volume. 1920x480 points. The layout of now is saved first, and one button
-loads it again. The skins are written for the sensors of your PC; `tools/dashboard` draws the pictures.
+The Dashboard page is an editor. What you see is painted with the values of your PC; "Put on Rainmeter" opens it on the monitor
+you chose, and from then on every change shows on the desktop at once.
+
+- Pieces: planet, gauge, ring, number, bar, graph, fan, network, music, volume, clock, text, panel. Up to 48.
+- Drag to move (they snap to each other; Alt to stay free), the dot in the corner to resize, arrows, Del, Ctrl+D, Ctrl+Z, Ctrl+Y.
+- Each piece has its sensor, its text and its scale. In the Sensors page, "Put on the dashboard" adds the chosen sensor.
+- Four templates, six themes and one with a colour of your own. Any monitor size; ready-made for 1920x480.
+- "Move from the desktop too" lets you drag the pieces in Rainmeter: the editor follows.
+- File: saves a dashboard as `.splus`, to pass to somebody else. On another PC the sensors are changed with the same ones there.
+
+The Rainmeter layout you had is saved first, and one button loads it again. Only the skins under the dashboard are closed.
+
+## Accuracy
+
+CPU, graphics card and motherboard are read every second, disks every 20 seconds. The Accuracy page puts Sensor Plus and AIDA64
+side by side (AIDA64 has to share its values: Preferences > Hardware Monitoring > External Applications, shared memory),
+averages the readings of both and shows the differences. "Align" turns a steady one into the offset of the sensor.
 
 ## Alarms and history
 
