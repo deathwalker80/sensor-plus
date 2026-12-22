@@ -1,5 +1,5 @@
 # Installs Rainmeter, then the dashboard with invented sensors, and takes pictures of it: at rest, and with the pump stopped.
-param([string]$Tests, [string]$Shots)
+param([string]$Tests, [string]$Packages, [string]$Shots)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "resolution not changed: $_" }
@@ -75,4 +75,43 @@ Start-Sleep 5
 if ((Get-Content "$data\Rainmeter.ini" -Raw) -match '\[SensorPlus\\Pieces\\\d\d\]\s+Active=1') { throw "layout of before not loaded" }
 Get-Content "$data\Rainmeter.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
 Write-Host "ok    dashboard loaded, changed live, and the layout of before loaded again"
+
+# the program itself, with its buttons pressed as a person does
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Expand-Archive (Get-Item "$Packages\Sensor-Plus-*.zip").FullName editor -Force
+$program = Start-Process (Get-ChildItem editor -Recurse -Filter Sensor-Plus.exe).FullName -PassThru
+Start-Sleep 25
+$program.Refresh()
+$window = [System.Windows.Automation.AutomationElement]::FromHandle($program.MainWindowHandle)
+function Press($name) {
+    $by = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
+    foreach ($e in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $by)) {
+        $pattern = $null
+        while ($e -and -not $e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+            $e = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($e)
+        }
+        if ($pattern) { $pattern.Invoke(); Start-Sleep 3; return }
+    }
+    Shot "editor-lost"
+    throw "no button '$name'"
+}
+Press "Dashboard"
+Shot "editor"
+Press "Put on Rainmeter"
+Start-Sleep 5
+Press "+ Clock"
+Start-Sleep 12
+Shot "editor-live"
+$program.Refresh()
+if ($program.HasExited) { throw "the program closed" }
+$now = Get-Content "$data\Rainmeter.ini" -Raw
+$open = [regex]::Matches($now, '\[SensorPlus\\Pieces\\\d\d\]\s+Active=1').Count
+$board = (Get-Content "$env:LOCALAPPDATA\Sensor-Plus\settings.json" -Raw | ConvertFrom-Json).Board
+Write-Host "editor: $($board.Pieces.Count) pieces, $open open in Rainmeter"
+if ($open -lt 2 -or $open -ne $board.Pieces.Count) { throw "the editor and Rainmeter do not agree" }
+Stop-Process -Id $program.Id -Force
+(New-Object -ComObject Shell.Application).MinimizeAll()
+Start-Sleep 2
+Shot "editor-desktop"
+Write-Host "ok    the editor puts the dashboard on Rainmeter and adds a piece to it"
 Stop-Process -Name Rainmeter -Force

@@ -63,7 +63,7 @@ jobs:
         run: ./tests-exe/SensorPlus.Tests.exe
       - name: The dashboard, in the real Rainmeter
         shell: powershell
-        run: ./tests/windows/dashboard.ps1 -Tests tests-exe -Shots shots
+        run: ./tests/windows/dashboard.ps1 -Tests tests-exe -Packages packages -Shots shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
