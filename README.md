@@ -3,10 +3,13 @@
 Windows program that reads temperatures, fans, voltages, loads and disks, and hands them to Rainmeter. Skins made for
 SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWalkeR.
 
-**Status: 0.1.1, tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+It also has a dashboard of its own, for the desktop or for a small screen of any size, with an editor.
+
+**Status: 0.1.1. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Fan control is off until you turn it on, and has not been tried on
-a real motherboard yet.
+a real motherboard yet. The dashboard and the setup of Rainmeter were tried on a test Windows with one screen; the comparison with
+AIDA64 only with invented values.
 
 Download: [Releases](https://github.com/deathwalker80/sensor-plus/releases), as an installer (`.msi`) or as a zip that runs
 without installing. 64-bit Windows 10 or 11, plus the PawnIO driver. The files are not signed, so Windows SmartScreen warns
@@ -18,7 +21,8 @@ the first time.
 2. Install the `.msi` and open Sensor Plus from the Start menu, or unzip and run `Sensor-Plus.exe`. It asks for administrator rights: the driver needs them.
 3. If Settings says that PawnIO is missing, press "Install PawnIO": the sensors appear by themselves.
 4. Settings > Import from SpeedFan: names and offsets; numbers in use move only if you say so.
-5. Rainmeter page: "Install the plugin" for new skins. Skins made for SpeedFan need nothing.
+5. Dashboard page: choose the screen and press "Show here". Nothing else has to be installed.
+6. Rainmeter is optional. If you want its skins, the Rainmeter page installs it, and manages skins and layouts. Skins made for SpeedFan need nothing.
 
 ## Rainmeter
 
@@ -42,17 +46,23 @@ sensors with the same name. When Sensor Plus is closed the plugin gives 0.
 
 ## Dashboard
 
-The Dashboard page is an editor. What you see is painted with the values of your PC; "Put on Rainmeter" opens it on the monitor
-you chose, and from then on every change shows on the desktop at once.
+It asks which screen it is for, shows the preview in the shape of that screen, and adapts the drawing to it: wide strips, 16:9, square,
+portrait, tall strips, any size from 320x200. A screen that is not connected can be prepared by its size. "Show here" puts the
+dashboard on it, drawn by Sensor Plus itself; "Use Rainmeter" does the same with Rainmeter. From then on every change shows there at
+once, so a small screen inside the case is set up from the window of the program.
 
+- The panel stays on the desktop, under the other windows, or in front of them; over the wallpaper or a dark background. Clicks go
+  through it, except on the volume. It goes away with its screen and comes back with it. It lasts as long as Sensor Plus is open: "Start with
+  Windows" in Settings keeps it there.
+- The size can be the whole screen or a part of it.
 - Pieces: planet, gauge, ring, number, bar, graph, fan, network, music, volume, clock, text, panel. Up to 48.
 - Drag to move (they snap to each other; Alt to stay free), the dot in the corner to resize, arrows, Del, Ctrl+D, Ctrl+Z, Ctrl+Y.
 - Each piece has its sensor, its text and its scale. In the Sensors page, "Put on the dashboard" adds the chosen sensor.
-- Four templates, six themes and one with a colour of your own. Any monitor size; ready-made for 1920x480.
+- Four templates, six themes and one with a colour of your own. Changing screen, a dashboard changed by hand is resized or rearranged.
 - "Move from the desktop too" lets you drag the pieces in Rainmeter: the editor follows.
 - File: saves a dashboard as `.splus`, to pass to somebody else. On another PC the sensors are changed with the same ones there.
 
-The Rainmeter layout you had is saved first, and one button loads it again. Only the skins under the dashboard are closed.
+If Rainmeter is open, the layout you had is saved first, and one button loads it again. Only the skins under the dashboard are closed.
 
 ## Accuracy
 

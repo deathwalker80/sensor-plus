@@ -105,6 +105,9 @@ Start-Sleep 5
 Shot "panel-6-installed"
 Check "Rainmeter installed and open" (@(Get-Process Rainmeter -ErrorAction SilentlyContinue).Count -eq 1)
 Check "with the plugin" (Test-Path "$data\Plugins\SensorPlus.dll")
+Check "it starts with Windows, as its installer does" ((Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").PSObject.Properties["Rainmeter"] -ne $null)
+Press "Start Rainmeter with Windows"
+Check "and no more, from the page" ((Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").PSObject.Properties["Rainmeter"] -eq $null)
 function Active($config) { $m = [regex]::Match((Get-Content "$data\Rainmeter.ini" -Raw), "\[$([regex]::Escape($config))\][^\[]*?Active=(\d+)"); if ($m.Success) { [int]$m.Groups[1].Value } else { 0 } }
 $before = Active "illustro\Clock"
 Press "illustro\Clock\Clock.ini"
@@ -129,7 +132,6 @@ if (Test-Path $crash) { Get-Content $crash; throw "crash" }
 Stop-Process -Id $program.Id -Force
 
 # as it was, for the next trials
-Start-Process "$env:ProgramFiles\Rainmeter\uninst.exe" -ArgumentList "/S" -Wait
-Start-Sleep 8
+Remove-Item HKLM:\SOFTWARE\Rainmeter, HKLM:\SOFTWARE\WOW6432Node\Rainmeter, HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Rainmeter, HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Rainmeter -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item $data, "$([Environment]::GetFolderPath('MyDocuments'))\Rainmeter", $settings, "$env:ProgramFiles\Rainmeter" -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "ok    panel and Rainmeter from the program"

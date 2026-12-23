@@ -178,22 +178,27 @@ public static class WindowsTools
 
     private static string StartupLink(bool everybody) => Path.Combine(Environment.GetFolderPath(everybody ? Environment.SpecialFolder.CommonStartup : Environment.SpecialFolder.Startup), "Rainmeter.lnk");
 
-    public static bool RainmeterStartsWithWindows() => File.Exists(StartupLink(true)) || File.Exists(StartupLink(false));
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// <summary>Rainmeter 5 is in the user's list of programs to start; the versions before had a link.</summary>
+    public static bool RainmeterStartsWithWindows()
+    {
+        using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKey);
+        return run?.GetValue("Rainmeter") != null || File.Exists(StartupLink(true)) || File.Exists(StartupLink(false));
+    }
 
     public static void SetRainmeterStart(bool on)
     {
+        using RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKey);
         if (!on)
         {
+            run.DeleteValue("Rainmeter", false);
             File.Delete(StartupLink(true));
             File.Delete(StartupLink(false));
         }
         else if (RainmeterProgram() is { } exe && !RainmeterStartsWithWindows())
         {
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-            dynamic link = shell.CreateShortcut(StartupLink(false));
-            link.TargetPath = exe;
-            link.WorkingDirectory = Path.GetDirectoryName(exe);
-            link.Save();
+            run.SetValue("Rainmeter", "\"" + exe + "\"");
         }
     }
 

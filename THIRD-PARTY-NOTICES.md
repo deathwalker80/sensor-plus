@@ -14,6 +14,7 @@ Alfredo Milani Comparetti and is used here only to say which skins and which con
 | Avalonia | 11.3.24 | MIT | https://github.com/AvaloniaUI/Avalonia |
 | SkiaSharp / HarfBuzzSharp | 2.88.9 / 8.3.1.1 | MIT | https://github.com/mono/SkiaSharp |
 | MicroCom.Runtime | 0.11.0 | MIT | https://github.com/kekekeks/MicroCom |
+| NAudio.Core / NAudio.Wasapi | 2.2.1 | MIT | https://github.com/naudio/NAudio |
 | ANGLE | 2.1.25547 | BSD-3-Clause | https://chromium.googlesource.com/angle/angle |
 | .NET runtime and libraries | 10.0 | MIT | https://github.com/dotnet/runtime |
 | Inter font | | OFL-1.1 | https://github.com/rsms/inter |
