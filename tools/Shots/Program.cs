@@ -260,8 +260,7 @@ foreach ((string name, int w, int h) in screens)
         Directory.Delete(past, true);
         File.Delete(file);
 
-        object Page(int i) => ((System.Collections.IList)typeof(MainWindow)
-            .GetField("_pages", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!)[i]!;
+        object Page(int i) => window.Page(i);
     }
 }
 Console.WriteLine(cut == 0 ? "no cut texts" : cut + " cut texts");

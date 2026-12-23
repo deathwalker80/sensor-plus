@@ -804,10 +804,12 @@ string[] cfg =
 
 {
     Check("cadence: disks every 20 seconds, modules every 10, a slow part less often, the rest at every reading",
-        Cadence.Pause(HardwareClass.Storage, false, 3, 1, false) == 20 && Cadence.Pause(HardwareClass.Memory, true, 3, 1, false) == 10
-        && Cadence.Pause(HardwareClass.Memory, true, 400, 1, false) == 20 && Cadence.Pause(HardwareClass.Gpu, false, 40, 1, false) == 2
-        && Cadence.Pause(HardwareClass.Gpu, false, 400, 1, false) == 3 && Cadence.Pause(HardwareClass.Cpu, false, 10, 1, false) == 1);
-    Check("cadence: what the fans follow is read every time", Cadence.Pause(HardwareClass.Gpu, false, 400, 1, true) == 1);
+        Cadence.Pause(HardwareClass.Storage, false, 3, new Pace(1)) == 20 && Cadence.Pause(HardwareClass.Memory, true, 3, new Pace(1)) == 10
+        && Cadence.Pause(HardwareClass.Memory, true, 400, new Pace(1)) == 20 && Cadence.Pause(HardwareClass.Gpu, false, 40, new Pace(1)) == 2
+        && Cadence.Pause(HardwareClass.Gpu, false, 400, new Pace(1)) == 3 && Cadence.Pause(HardwareClass.Cpu, false, 10, new Pace(1)) == 1);
+    Check("cadence: what the fans follow is read every time", Cadence.Pause(HardwareClass.Gpu, false, 400, new Pace(1, true)) == 1);
+    Check("cadence: disks and modules nearly still while a game runs", Cadence.Pause(HardwareClass.Storage, false, 3, new Pace(10, false, true)) == 300
+        && Cadence.Pause(HardwareClass.Memory, true, 3, new Pace(10, false, true)) == 120 && Cadence.Pause(HardwareClass.Gpu, false, 30, new Pace(10, false, true)) == 10);
     Check("game: slower, never faster than usual, 2 seconds with the fans", Cadence.Between(1, true, 10, false) == 10 && Cadence.Between(10, true, 5, false) == 10
         && Cadence.Between(1, true, 10, true) == 2 && Cadence.Between(1, false, 10, false) == 1);
 

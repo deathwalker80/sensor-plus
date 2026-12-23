@@ -3,7 +3,8 @@ local GB = 1024 * 1024 * 1024
 local WHITE = {255, 255, 255}
 local main, pale, warm, hotc
 local feeds, watch, hottest, last, words = {}, {}, {}, {}, {}
-local calm, asked, period = 0, 0, 200
+local calm, period = 0, 200
+local turn, readings, moving = 0, 0, true
 local clock, days, months, host, changed, titled = false, {}, {}, '', false, false
 
 local function split(s, by)
@@ -87,6 +88,7 @@ local function follow(f)
   local near = (f.source == 'ram' or f.source == 'share' or f.source == 'drive') and GB / 10 or (f.max - f.min) / 80
   if not a or calm > 0 or math.abs(v - a) < near then a = v else a = a + (v - a) * .6 end
   f.now = a
+  moving = moving or a ~= v
   local number
   if f.source == 'sensor' then
     part = (a - f.min) / (f.max - f.min)
@@ -117,6 +119,7 @@ local function follow(f)
   elseif f.tone == 'full' then c = part >= .9 and warm or mix(main, pale, .3)
   else c = mix(main, pale, .15 + part * .6) end
   if f.alarm and f.alarm:GetValue() > 0 then
+    moving = true
     c = mix(hotc, pale, .25 + .25 * math.sin(os.clock() * 6))
   end
   f.part, f.there_now = part, there
@@ -130,15 +133,18 @@ end
 function Update()
   -- the program writes Calm while a game runs: seconds between two looks, and no animation in between
   calm = tonumber(SKIN:GetVariable('Calm')) or 0
-  if calm > 0 then
-    if asked > 0 then
-      asked = asked - 1
-      return 0
-    end
-    asked = math.floor(calm * 1000 / period) - 1
-  else
-    asked = 0
+  local every = math.max(1, math.floor((calm > 0 and calm or 1) * 1000 / period + .5))
+  local fresh = turn % every == 0 or turn > every
+  turn = fresh and 1 or turn + 1
+  if fresh then
+    -- the measures are read here and only here
+    SKIN:Bang('!UpdateMeasureGroup', 'Data')
+    if readings % 10 == 0 then SKIN:Bang('!UpdateMeasureGroup', 'Slow') end
+    readings = readings + 1
+  elseif calm > 0 or not moving then
+    return 0
   end
+  moving = false
   changed = false
   for _, f in ipairs(feeds) do follow(f) end
   if titled then
@@ -152,6 +158,7 @@ function Update()
     for _, w in ipairs(watch) do
       if w.measure:GetValue() > 0 then
         hot, title = hotc, words.alarm .. ' ' .. w.label
+        moving = true
         glow = math.floor(150 + 105 * math.sin(os.clock() * 6))
         break
       end

@@ -223,8 +223,8 @@ internal sealed class SettingsPage : IPage
             Look.Check(L.T("Ferma animazioni e barre della musica", "Stop animations and music bars"), _settings.GameStill, on => Paced(s => s.GameStill = on)),
             Look.Check(L.T("Vale per ogni programma a schermo intero", "For every full-screen program"), _settings.GameFullScreen, on => Paced(s => s.GameFullScreen = on)),
             Look.Text(L.T("E per questi programmi, anche in finestra:", "And for these programs, in a window too:")), programs, add, _gameText,
-            Look.Text(L.T("Se un valore supera la soglia, le letture tornano normali per un minuto. Se le ventole le guida Sensor Plus, le temperature non aspettano mai più di 2 secondi.",
-                "If a value goes over its threshold, the readings are back to normal for a minute. If Sensor Plus drives the fans, temperatures never wait more than 2 seconds."), "dim", true));
+            Look.Text(L.T("Intanto i dischi si leggono ogni 5 minuti e i moduli RAM ogni 2. Se un valore supera la soglia, le letture tornano normali per un minuto. Se le ventole le guida Sensor Plus, le temperature non aspettano mai più di 2 secondi.",
+                "Meanwhile disks are read every 5 minutes and RAM modules every 2. If a value goes over its threshold, the readings are back to normal for a minute. If Sensor Plus drives the fans, temperatures never wait more than 2 seconds."), "dim", true));
         choices.IsEnabled = _settings.GameMode;
         choices.Opacity = _settings.GameMode ? 1 : .45;
         return Look.Column(6, Look.Text(L.T("Mentre giochi", "While you play"), "h2"),

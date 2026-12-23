@@ -78,8 +78,8 @@ Check "no game seen with the usual windows ($text)" ($text -like "*no game*")
 # a window without frame over the whole screen, as games have
 $game = Start-Process powershell -PassThru -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; $f.FormBorderStyle = 0; $f.StartPosition = 0; $f.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.BackColor = [System.Drawing.Color]::Black; $f.TopMost = $true; $f.Add_Shown({ $f.Activate() }); $f.ShowDialog()'
 $text = ""
-for ($i = 0; $i -lt 30 -and $text -notlike "*every 5*"; $i++) { Start-Sleep 1; $text = Now }
-Check "a full-screen program is seen ($text)" ($text -like "Now: powershell.exe, readings every 5 seconds*")
+for ($i = 0; $i -lt 30 -and $text -notlike "*every 10*"; $i++) { Start-Sleep 1; $text = Now }
+Check "a full-screen program is seen ($text)" ($text -like "Now: powershell.exe, readings every 10 seconds*")
 $program.Refresh()
 Check "the program steps behind ($($program.PriorityClass))" ($program.PriorityClass -eq "BelowNormal")
 Weigh $program "now, while a game runs (window of the program open behind)" | Out-Null

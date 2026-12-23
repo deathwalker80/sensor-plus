@@ -36,7 +36,11 @@ public static class Program
         return Build().StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
     }
 
-    public static AppBuilder Build() => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont();
+    public static AppBuilder Build() => AppBuilder.Configure<App>().UsePlatformDetect()
+        // drawn by the processor, which has little to do: the graphics card belongs to the games. The other ways ask Windows for a new
+        // picture at every frame of the monitor, also with every window closed
+        .With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software], CompositionMode = [Win32CompositionMode.RedirectionSurface] })
+        .WithInterFont();
 
     private static void WriteCrash(string text)
     {

@@ -16,7 +16,8 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, List<double>> _history = [];
     private readonly ContentControl _page = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly List<Button> _nav = [];
-    private IPage[] _pages = [];
+    private readonly IPage?[] _pages = new IPage?[8];
+    private bool _built;
     private int _current;
     private (Border dot, TextBlock text)[] _state = [];
     private readonly Border _news = new() { BorderBrush = Look.Accent, BorderThickness = new Thickness(0, 0, 0, 1), Background = Look.Panel, Padding = new Thickness(18, 7), IsVisible = false };
@@ -82,7 +83,39 @@ public sealed class MainWindow : Window
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => Display(Last, false));
             }
         };
-        Build();
+    }
+
+    /// <summary>Its content is made the first time it is opened: started near the clock, the program does without.</summary>
+    public override void Show()
+    {
+        Ready();
+        base.Show();
+    }
+
+    private void Ready()
+    {
+        if (!_built)
+        {
+            _built = true;
+            Build();
+        }
+    }
+
+    /// <summary>A page is made the first time it is looked at.</summary>
+    internal IPage Page(int page)
+    {
+        Ready();
+        return _pages[page] ??= page switch
+        {
+            0 => new SensorsPage(this, _settings),
+            1 => new DisksPage(),
+            2 => new HistoryPage(this),
+            3 => new FansPage(this),
+            4 => new RainmeterPage(this, _settings),
+            5 => new DashboardPage(this),
+            6 => new AccuracyPage(this),
+            _ => new SettingsPage(this, _settings),
+        };
     }
 
     /// <summary>On a small screen, or a large scale, the window opens maximized instead of going out of it.</summary>
@@ -114,21 +147,21 @@ public sealed class MainWindow : Window
         {
             _nav[i].Classes.Set("on", i == page);
         }
-        _page.Content = _pages[page].View;
+        _page.Content = Page(page).View;
         if (Last != null)
         {
-            _pages[page].Display(Last);
+            Page(page).Display(Last);
         }
     }
 
     /// <summary>Shows a sensor in the Sensors page.</summary>
-    public void Choose(string id) => ((SensorsPage)_pages[0]).Select(id);
+    public void Choose(string id) => ((SensorsPage)Page(0)).Select(id);
 
     /// <summary>Puts a sensor on the dashboard, and shows it there.</summary>
     public void AddToDashboard(SensorState s)
     {
         Go(5);
-        ((DashboardPage)_pages[5]).Add(s);
+        ((DashboardPage)Page(5)).Add(s);
     }
 
     public void SetLanguage(bool english)
@@ -136,6 +169,7 @@ public sealed class MainWindow : Window
         L.English = english;
         Engine.Change(s => s.Language = english ? "en" : "it");
         Tray?.Texts();
+        _built = true;
         Build();
     }
 
@@ -148,8 +182,7 @@ public sealed class MainWindow : Window
             old.Children.Remove(_page);
         }
         _nav.Clear();
-        _pages = [new SensorsPage(this, _settings), new DisksPage(), new HistoryPage(this), new FansPage(this), new RainmeterPage(this, _settings),
-            new DashboardPage(this), new AccuracyPage(this), new SettingsPage(this, _settings)];
+        Array.Clear(_pages);
         string[] names =
         [
             L.T("Sensori", "Sensors"),
@@ -287,7 +320,7 @@ public sealed class MainWindow : Window
             return;
         }
         State(s);
-        _pages[_current].Display(s);
+        Page(_current).Display(s);
     }
 
     private void State(Snapshot s)

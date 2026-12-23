@@ -64,7 +64,7 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
 
     public IReadOnlyList<PartCost> Costs => _parts.Select(p => new PartCost(p.Hardware.Name, p.Cost, p.Pause)).ToList();
 
-    public IReadOnlyList<Reading> Read(double pause, bool fans)
+    public IReadOnlyList<Reading> Read(Pace pace)
     {
         if (_computer != null && !DriverReady && DriverAnswers())
         {
@@ -77,7 +77,7 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
             return [];
         }
         Follow(computer.Hardware);
-        foreach (Part p in Due(pause, fans))
+        foreach (Part p in Due(pace))
         {
             Ask(p);
         }
@@ -128,22 +128,22 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
     }
 
     /// <summary>The parts whose turn it is. Disks one after the other, not all in the same moment.</summary>
-    private List<Part> Due(double pause, bool fans)
+    private List<Part> Due(Pace pace)
     {
         long now = Environment.TickCount64;
         var due = new List<Part>();
         var disks = new List<Part>();
         foreach (Part p in _parts)
         {
-            p.Pause = Cadence.Pause(p.Class, p.Module, p.Cost, pause, fans);
+            p.Pause = Cadence.Pause(p.Class, p.Module, p.Cost, pace);
             // half a reading early is on time: otherwise it would wait for the next one
-            if (p.Asked == 0 || (now - p.Asked) / 1000.0 >= p.Pause - pause / 2)
+            if (p.Asked == 0 || (now - p.Asked) / 1000.0 >= p.Pause - pace.Pause / 2)
             {
                 (p.Class == HardwareClass.Storage && p.Asked != 0 ? disks : due).Add(p);
             }
         }
         int all = _parts.Count(p => p.Class == HardwareClass.Storage);
-        due.AddRange(disks.OrderBy(p => p.Asked).Take(Math.Max(1, (int)Math.Ceiling(all * pause / Cadence.Pause(HardwareClass.Storage, false, 0, pause, fans)))));
+        due.AddRange(disks.OrderBy(p => p.Asked).Take(Math.Max(1, (int)Math.Ceiling(all * pace.Pause / Cadence.Pause(HardwareClass.Storage, false, 0, pace)))));
         return due;
     }
 

@@ -66,9 +66,19 @@ If Rainmeter is open, the layout you had is saved first, and one button loads it
 
 ## Accuracy
 
-CPU, graphics card and motherboard are read every second, disks every 20 seconds. The Accuracy page puts Sensor Plus and AIDA64
+CPU, graphics card and motherboard are read every second, disks every 20 seconds, RAM modules every 10. A part that is slow to answer is read less often, so that it never takes more than 2% of one core. The Accuracy page puts Sensor Plus and AIDA64
 side by side (AIDA64 has to share its values: Preferences > Hardware Monitoring > External Applications, shared memory),
 averages the readings of both and shows the differences. "Align" turns a steady one into the offset of the sensor.
+
+## While you play
+
+When a program takes the whole screen, Sensor Plus steps aside: a reading every 10 seconds (2 to 15, as you like), disks every 5 minutes,
+RAM modules every 2, lowest priority, dashboard still and music bars off, also in Rainmeter. Programs in a window can be added to a list. All of
+it can be turned off in Settings. An alarm brings the usual readings back for a minute, and with the fans driven by Sensor Plus the temperatures
+never wait more than 2 seconds.
+
+Sensor Plus does not use the graphics card to draw itself, and with its window closed it draws nothing. Settings shows how much of the processor
+and memory it takes, and which part of the PC is slow to answer.
 
 ## Alarms and history
 

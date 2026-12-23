@@ -102,11 +102,11 @@ public sealed class Engine : IDisposable
 
     public IReadOnlyList<PartCost> Costs => _source.Costs;
 
-    private (double Pause, bool Slow, bool Fans) Pace()
+    private Pace Now()
     {
         bool fans = _settings.FanControl && _settings.Fans.Values.Any(f => f.Enabled);
         bool slow = _playing && _settings.GameMode && DateTime.UtcNow >= _watchful;
-        return (Cadence.Between(_settings.IntervalSeconds, slow, _settings.GameSeconds, fans), slow, fans);
+        return new Pace(Cadence.Between(_settings.IntervalSeconds, slow, _settings.GameSeconds, fans), fans, slow);
     }
 
     public void ResetRanges()
@@ -153,6 +153,8 @@ public sealed class Engine : IDisposable
                 Updated?.Invoke(new Snapshot([], DateTime.Now, BlockState.Failed, BlockState.Failed, e.Message));
             }
             // the time of the reading itself is part of the pause: one a second is really one a second
+            // behind the threads of the game, unless the fans wait for this one
+            Thread.CurrentThread.Priority = _playing && !_settings.FanControl ? ThreadPriority.Lowest : ThreadPriority.Normal;
             TimeSpan rest = TimeSpan.FromSeconds(pause) - System.Diagnostics.Stopwatch.GetElapsedTime(begun);
             _wake.WaitOne(rest > TimeSpan.FromMilliseconds(50) ? rest : TimeSpan.FromMilliseconds(50));
         }
@@ -161,15 +163,14 @@ public sealed class Engine : IDisposable
     public Snapshot Tick(string? problem = null)
     {
         IReadOnlyList<Reading> readings;
-        double pause;
-        bool fans;
+        Pace pace;
         lock (_lock)
         {
-            (pause, _, fans) = Pace();
+            pace = Now();
         }
         lock (_hardware)
         {
-            readings = _source.Read(pause, fans);
+            readings = _source.Read(pace);
         }
         Snapshot snapshot;
         lock (_lock)
@@ -191,8 +192,8 @@ public sealed class Engine : IDisposable
                 () => (SpeedFanLayout.Build(states), SpeedFanLayout.Size));
             BlockState pl = Publish(ref _plugin, _settings.PluginBlock, PluginLayout.MapName, PluginLayout.Size,
                 PluginLayout.SequenceAt, () => (_writer.Build(states, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), _writer.Length));
-            (pause, bool slow, _) = Pace();
-            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady) { Disks = _source.Disks, Pause = pause, Playing = slow };
+            pace = Now();
+            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady) { Disks = _source.Disks, Pause = pace.Pause, Playing = pace.Playing };
         }
         Updated?.Invoke(snapshot);
         return snapshot;

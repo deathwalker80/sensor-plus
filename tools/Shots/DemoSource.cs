@@ -20,7 +20,7 @@ public sealed class DemoSource : ISensorSource
     {
     }
 
-    public IReadOnlyList<Reading> Read(double pause, bool driven)
+    public IReadOnlyList<Reading> Read(Pace pace)
     {
         _turn++;
         var l = new List<Reading>();

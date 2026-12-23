@@ -28,7 +28,7 @@ public sealed class Settings
 
     /// <summary>While a game runs the readings are GameSeconds apart, and the dashboard stays still if GameStill.</summary>
     public bool GameMode { get; set; } = true;
-    public int GameSeconds { get; set; } = 5;
+    public int GameSeconds { get; set; } = 10;
     public bool GameStill { get; set; } = true;
 
     /// <summary>Any program that takes the whole monitor counts as a game.</summary>

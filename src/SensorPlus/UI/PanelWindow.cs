@@ -330,6 +330,7 @@ internal sealed class PieceView : Control
                 surface.Canvas.Flush();
             }
             InvalidateVisual();
+            Pulse.Soon();
         }
         Due = now + (_painter.Next(Scene, motion) ?? double.PositiveInfinity);
     }
@@ -366,6 +367,7 @@ internal sealed class PanelView(Painter painter) : Canvas
             }
         }
         Arrange(_density);
+        Pulse.Soon();
     }
 
     /// <summary>One point of a picture on one point of the monitor, whatever its scale.</summary>

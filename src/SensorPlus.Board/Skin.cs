@@ -147,19 +147,19 @@ public static class Skin
             Section("Variables", "Calm=0");
         }
         void Plugin(string name, string? id, string value, params string[] more) =>
-            Section(name, ["Measure=Plugin", "Plugin=SensorPlus", "Sensor=" + (id ?? "-"), "Value=" + value, divider, .. more]);
+            Section(name, ["Measure=Plugin", "Plugin=SensorPlus", "Sensor=" + (id ?? "-"), "Value=" + value, still, "Group=Data", .. more]);
         foreach (Feed f in s.Feeds)
         {
             string[] range = ["MinValue=" + N(f.Min), "MaxValue=" + N(f.Max)];
             switch (f.Source)
             {
                 case Source.Ram:
-                    Section("M" + f.Name, "Measure=PhysicalMemory", divider);
-                    Section("T" + f.Name, "Measure=PhysicalMemory", "Total=1", divider);
+                    Section("M" + f.Name, "Measure=PhysicalMemory", still, "Group=Data");
+                    Section("T" + f.Name, "Measure=PhysicalMemory", "Total=1", still);
                     break;
                 case Source.Drive:
-                    Section("M" + f.Name, "Measure=FreeDiskSpace", "Drive=" + f.Id, "IgnoreRemovable=0", "UpdateDivider=" + second * 10);
-                    Section("T" + f.Name, "Measure=FreeDiskSpace", "Drive=" + f.Id, "Total=1", "IgnoreRemovable=0", "UpdateDivider=" + second * 10);
+                    Section("M" + f.Name, "Measure=FreeDiskSpace", "Drive=" + f.Id, "IgnoreRemovable=0", still, "Group=Slow");
+                    Section("T" + f.Name, "Measure=FreeDiskSpace", "Drive=" + f.Id, "Total=1", "IgnoreRemovable=0", still, "Group=Slow");
                     break;
                 default:
                     Plugin("M" + f.Name, f.Id, "Current", range);

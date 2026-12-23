@@ -37,6 +37,7 @@ public sealed class App : Application
         var tray = new Tray(window, () => Quit(desktop, window, engine));
         tray.Selected = () => settings.TraySensor;
         window.Tray = tray;
+        Pulse.Follow(window);
         updater.Changed += () => tray.Offer(updater.Found, updater.Install);
         updater.Leaving += () => Quit(desktop, window, engine);
         var panel = new BoardPanel(window);
@@ -54,7 +55,11 @@ public sealed class App : Application
             (Motion motion, bool still, int seconds, bool fans) = engine.Ask(s => (s.Motion, s.GameStill, s.GameSeconds, s.FanControl));
             bool playing = games.Running != null;
             panel.Move(motion, playing && still);
-            Weight.Humble(playing && !fans);
+            Weight.Humble(!fans && (playing || !window.IsVisible), playing && !fans);
+            if (playing)
+            {
+                Weight.Slim();
+            }
             Task.Run(() => RainmeterLink.Send($"!SetVariableGroup Calm {(playing && still ? seconds : 0)} SensorPlus"));
         }
         window.Paced = () =>
@@ -62,6 +67,31 @@ public sealed class App : Application
             games.Follow();
             Pace();
         };
+        window.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty)
+            {
+                Pace();
+                if (!window.IsVisible)
+                {
+                    DispatcherTimer.RunOnce(() =>
+                    {
+                        if (!window.IsVisible)
+                        {
+                            Weight.Slim();
+                        }
+                    }, TimeSpan.FromSeconds(5));
+                }
+            }
+        };
+        // what the start needed is not needed any more
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (!window.IsVisible)
+            {
+                Weight.Slim();
+            }
+        }, TimeSpan.FromSeconds(30));
         games.Changed += _ => Dispatcher.UIThread.Post(Pace);
         engine.Updated += s => Dispatcher.UIThread.Post(() =>
         {

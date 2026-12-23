@@ -161,9 +161,7 @@ public interface ISensorSource : IDisposable
     /// <summary>Slow: finds the hardware. Called once, off the UI thread.</summary>
     void Open();
 
-    /// <param name="pause">Seconds between this reading and the next: slow parts are read less often than this.</param>
-    /// <param name="fans">The program drives the fans: the temperatures they follow are read every time.</param>
-    IReadOnlyList<Reading> Read(double pause, bool fans);
+    IReadOnlyList<Reading> Read(Pace pace);
 
     /// <summary>What reading each part costs.</summary>
     IReadOnlyList<PartCost> Costs => [];
