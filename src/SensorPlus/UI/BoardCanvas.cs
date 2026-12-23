@@ -16,7 +16,7 @@ internal sealed class BoardCanvas : Control
 {
     private const double Grip = 7;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(66) };
-    private readonly Dictionary<int, (string Signature, Scene Scene)> _scenes = [];
+    private readonly Scenery _scenes = new();
     private Board _board = new();
     private IReadOnlyList<SensorState> _all = [];
     private WriteableBitmap? _frame;
@@ -29,6 +29,9 @@ internal sealed class BoardCanvas : Control
     public Painter Painter { get; } = new();
     public int? Chosen { get; private set; }
     public bool Dragging => _drag != null;
+
+    /// <summary>False: only looked at.</summary>
+    public bool Editable { get; init; } = true;
 
     /// <summary>The user picked another piece, or none.</summary>
     public event Action? Picked;
@@ -135,35 +138,14 @@ internal sealed class BoardCanvas : Control
     public Scene SceneOf(Piece p)
     {
         Scenes();
-        return _scenes[p.Slot].Scene;
+        return _scenes[p.Slot];
     }
 
-    /// <summary>A scene is made again only when what it shows changes, not when it moves.</summary>
-    private void Scenes()
-    {
-        var maker = new Lazy<Maker>(() => new Maker(_board, _all, L.English));
-        string common = _board.Theme + _board.Hue + L.English + string.Join(',', _all.Select(s => s.Raw.Id + s.Name));
-        foreach (Piece p in _board.Pieces)
-        {
-            Piece still = p.Copy();
-            (still.X, still.Y) = (0, 0);
-            string signature = System.Text.Json.JsonSerializer.Serialize(still) + common.GetHashCode()
-                + (p.Kind == PieceKind.Planet ? string.Join(',', _board.Pieces.Select(o => o.Sensor + o.Label + o.Drive)) : "");
-            if (!_scenes.TryGetValue(p.Slot, out (string Signature, Scene Scene) old) || old.Signature != signature)
-            {
-                _scenes[p.Slot] = (signature, maker.Value.Make(p));
-            }
-        }
-        foreach (int gone in _scenes.Keys.Where(k => _board.Pieces.All(p => p.Slot != k)).ToList())
-        {
-            _scenes.Remove(gone);
-        }
-        Painter.Keep(_scenes.Values.Select(s => s.Scene).ToHashSet());
-    }
+    private void Scenes() => _scenes.Make(_board, _all, L.English, Painter);
 
     public Rect Place(Piece p)
     {
-        Scene s = _scenes[p.Slot].Scene;
+        Scene s = _scenes[p.Slot];
         double k = Zoom;
         return new Rect(p.X * k, p.Y * k, s.PixelWidth * k, s.PixelHeight * k);
     }
@@ -191,7 +173,7 @@ internal sealed class BoardCanvas : Control
             {
                 c.Save();
                 c.Translate(p.X, p.Y);
-                Painter.Draw(c, _scenes[p.Slot].Scene, seconds);
+                Painter.Draw(c, _scenes[p.Slot], seconds);
                 c.Restore();
             }
             c.Flush();
@@ -219,6 +201,11 @@ internal sealed class BoardCanvas : Control
     private void Floor(SKCanvas c, PixelSize size)
     {
         var all = new SKRect(0, 0, size.Width, size.Height);
+        if (_board.Dark)
+        {
+            c.Clear(new SKColor(5, 8, 14));
+            return;
+        }
         if (_back is { } b)
         {
             // as Windows fills: whole monitor covered, the rest cut
@@ -257,7 +244,7 @@ internal sealed class BoardCanvas : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (Editable && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             Focus();
             Press(e.GetPosition(this));
@@ -269,6 +256,10 @@ internal sealed class BoardCanvas : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (!Editable)
+        {
+            return;
+        }
         Point p = e.GetPosition(this);
         if (_drag != null)
         {
@@ -341,13 +332,13 @@ internal sealed class BoardCanvas : Control
             int y = (int)Math.Round(d.Before.Y + dy);
             if (!free)
             {
-                Scene s = _scenes[d.Piece.Slot].Scene;
-                List<Rect> others = _board.Pieces.Where(o => o != d.Piece).Select(o => new Rect(o.X, o.Y, _scenes[o.Slot].Scene.PixelWidth, _scenes[o.Slot].Scene.PixelHeight)).ToList();
+                Scene s = _scenes[d.Piece.Slot];
+                List<Rect> others = _board.Pieces.Where(o => o != d.Piece).Select(o => new Rect(o.X, o.Y, _scenes[o.Slot].PixelWidth, _scenes[o.Slot].PixelHeight)).ToList();
                 x = Snap(x, s.PixelWidth, others.SelectMany(o => new[] { o.X, o.Center.X, o.Right }).Append(_board.Width / 2.0), true);
                 y = Snap(y, s.PixelHeight, others.SelectMany(o => new[] { o.Y, o.Center.Y, o.Bottom }).Append(_board.Height / 2.0), false);
             }
-            d.Piece.X = Math.Clamp(x, -_scenes[d.Piece.Slot].Scene.PixelWidth + 20, _board.Width - 20);
-            d.Piece.Y = Math.Clamp(y, -_scenes[d.Piece.Slot].Scene.PixelHeight + 20, _board.Height - 10);
+            d.Piece.X = Math.Clamp(x, -_scenes[d.Piece.Slot].PixelWidth + 20, _board.Width - 20);
+            d.Piece.Y = Math.Clamp(y, -_scenes[d.Piece.Slot].PixelHeight + 20, _board.Height - 10);
         }
         Moved?.Invoke(d.Piece, false);
         InvalidateVisual();

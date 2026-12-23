@@ -71,6 +71,16 @@ public sealed class Board
     public int Taskbar { get; set; }
     public string Theme { get; set; } = "ice";
 
+    /// <summary>The whole monitor it was made for; the board can take only a part of it. Null: the same as the board.</summary>
+    public Area? Screen { get; set; }
+
+    /// <summary>Ready-made dashboard it still is; null once the user has changed a piece.</summary>
+    public string? Model { get; set; }
+
+    /// <summary>For the panel of Sensor Plus: a dark background instead of the wallpaper, and in front of the other windows.</summary>
+    public bool Dark { get; set; }
+    public bool OnTop { get; set; }
+
     /// <summary>Degrees, for the theme "own".</summary>
     public double Hue { get; set; } = 205;
 
@@ -105,6 +115,8 @@ public sealed class Board
         Taskbar = Math.Clamp(Taskbar, 0, Height / 4);
         Hue = double.IsFinite(Hue) ? (Hue % 360 + 360) % 360 : 205;
         Theme ??= "ice";
+        Model = Model != null && BoardModels.Names.Contains(Model) ? Model : null;
+        Screen = Screen is { Width: > 0, Height: > 0 } ? Screen : null;
         Pieces = (Pieces ?? []).Where(p => p != null && Enum.IsDefined(p.Kind)).Take(Piece.Most).ToList();
         var used = new HashSet<int>();
         foreach (Piece p in Pieces)
@@ -193,108 +205,3 @@ public sealed class BoardSensors
         System.Text.RegularExpressions.Regex.Replace(Names.ShortHardware(hardware), @"\s+(\d+-Core\s+)?Processor$", "").Trim();
 }
 
-/// <summary>Dashboards to start from. Made for 1920x480 and put in the middle of the monitor, at the bottom when it is taller.</summary>
-public static class BoardModels
-{
-    public const int Width = 1920;
-    public const int Height = 480;
-
-    public static readonly string[] Names = ["planet", "gauges", "minimal", "empty"];
-
-    public static List<Piece> Make(string name, BoardSensors s, bool english, int width, int height)
-    {
-        string T(string it, string en) => english ? en : it;
-        var l = new List<Piece>();
-        void Add(PieceKind k, int x, int y, Action<Piece>? more = null)
-        {
-            var p = new Piece { Kind = k, X = x, Y = y };
-            more?.Invoke(p);
-            l.Add(p);
-        }
-        void Right()
-        {
-            Add(PieceKind.Panel, 1480, 0, p => (p.Width, p.Height, p.Flip) = (440, 480, true));
-            if (s.Fan != null || s.Pump != null)
-            {
-                Add(PieceKind.Text, 1660, 28, p => p.Label = T("RAFFREDDAMENTO", "COOLING"));
-            }
-            if (s.Fan != null)
-            {
-                Add(PieceKind.Fan, 1654, 62, p => (p.Sensor, p.Label) = (s.Fan, T("Ventola", "Fan")));
-            }
-            if (s.Pump != null)
-            {
-                Add(PieceKind.Fan, 1654, 140, p => (p.Sensor, p.Label) = (s.Pump, T("Pompa", "Pump")));
-            }
-            Add(PieceKind.Network, 1660, 232, p => p.Label = T("RETE", "NETWORK"));
-            Add(PieceKind.Music, 1660, 386);
-            Add(PieceKind.Volume, 1660, 448);
-        }
-        switch (name)
-        {
-            case "planet":
-                Add(PieceKind.Planet, 827, 0, p => (p.Sensor, p.Second) = (s.CpuTemperature, s.GpuTemperature));
-                (int x, int y)[] places = [(849, 92), (796, 205), (774, 330), (1425, 92), (1478, 205), (1500, 330)];
-                for (int i = 0; i < Math.Min(places.Length, s.Disks.Count); i++)
-                {
-                    (int x, int y) at = places[i];
-                    (string drive, string temperature) = s.Disks[i];
-                    bool left = i < 3;
-                    Add(PieceKind.Ring, left ? at.x - 168 : at.x - 32, at.y - 32, p => (p.Drive, p.Sensor, p.Flip) = (drive, temperature, left));
-                }
-                Right();
-                break;
-            case "gauges":
-                Add(PieceKind.Panel, 40, 24, p => (p.Width, p.Height) = (1560, 432));
-                Add(PieceKind.Gauge, 90, 60, p => (p.Sensor, p.Second, p.Label, p.Scale) = (s.CpuTemperature, s.CpuLoad, s.CpuName, 155));
-                if (s.GpuTemperature != null)
-                {
-                    Add(PieceKind.Gauge, 470, 60, p => (p.Sensor, p.Second, p.Label, p.Scale) = (s.GpuTemperature, s.GpuLoad, s.GpuName, 155));
-                }
-                Add(PieceKind.Clock, 890, 56);
-                Add(PieceKind.Bar, 890, 200, p => (p.Sensor, p.Label, p.Width) = ("ram", "RAM", 300));
-                if (s.VramUsed != null)
-                {
-                    Add(PieceKind.Bar, 890, 262, p => (p.Sensor, p.Label, p.Width) = ("vram", "VRAM", 300));
-                }
-                Add(PieceKind.Graph, 890, 330, p => (p.Sensor, p.Label, p.Width, p.Height) = (s.CpuTemperature, "CPU", 300, 100));
-                for (int i = 0; i < Math.Min(6, s.Disks.Count); i++)
-                {
-                    (string drive, string temperature) = s.Disks[i];
-                    Add(PieceKind.Ring, 1250 + i % 2 * 175, 72 + i / 2 * 124, p => (p.Drive, p.Sensor) = (drive, temperature));
-                }
-                Right();
-                break;
-            case "minimal":
-                (string? id, string label)[] values =
-                [
-                    (s.CpuTemperature, "CPU"), (s.CpuLoad, T("CARICO CPU", "CPU LOAD")), (s.CpuPower, T("CONSUMO CPU", "CPU POWER")),
-                    (s.GpuTemperature, "GPU"), (s.GpuLoad, T("CARICO GPU", "GPU LOAD")), (s.GpuPower, T("CONSUMO GPU", "GPU POWER")),
-                ];
-                for (int i = 0; i < values.Length; i++)
-                {
-                    if (values[i].id is not { } id)
-                    {
-                        continue;
-                    }
-                    int x = 100 + i % 3 * 290;
-                    int y = 60 + i / 3 * 200;
-                    string label = values[i].label;
-                    Add(PieceKind.Value, x, y, p => (p.Sensor, p.Label, p.Scale) = (id, label, 120));
-                    Add(PieceKind.Graph, x, y + 98, p => (p.Sensor, p.Width, p.Height, p.Flip) = (id, 240, 60, true));
-                }
-                Add(PieceKind.Clock, 1080, 60, p => p.Scale = 140);
-                Add(PieceKind.Bar, 1080, 260, p => (p.Sensor, p.Label, p.Width) = ("ram", "RAM", 380));
-                Right();
-                break;
-        }
-        int dx = (width - Width) / 2;
-        int dy = height - Height;
-        foreach (Piece p in l)
-        {
-            p.X += dx;
-            p.Y += dy;
-        }
-        return l;
-    }
-}

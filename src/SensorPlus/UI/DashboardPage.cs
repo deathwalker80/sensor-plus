@@ -12,13 +12,17 @@ using SensorPlus.Core;
 
 namespace SensorPlus.UI;
 
-/// <summary>Editor of the Rainmeter dashboard: what is done here is seen on the desktop at once.</summary>
+/// <summary>Editor of the dashboard: what is done here is seen at once on the monitor chosen, drawn by Sensor Plus or by Rainmeter.</summary>
 internal sealed class DashboardPage : IPage
 {
     private const double Wide = 2.6;
     private readonly MainWindow _window;
     private readonly TextBlock _outcome = Look.Text("", null, true);
-    private readonly ComboBox _monitor = new() { MinWidth = 150 };
+    private readonly Button _monitor;
+    private readonly ContentControl _view = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    private readonly Control _editor;
+    private readonly Button _show;
+    private readonly Button _hide;
     private readonly Border _details = new() { Classes = { "card" } };
     private readonly Border _palette = new() { Classes = { "card" } };
     private readonly Border _stage;
@@ -41,6 +45,8 @@ internal sealed class DashboardPage : IPage
     private LiveBoard? _link;
     private bool _filling;
     private bool _onRainmeter;
+    private bool _onPanel;
+    private bool _busy;
     private bool _unsaved;
     private string _signature = "";
     private DateTime _iniTime;
@@ -60,12 +66,19 @@ internal sealed class DashboardPage : IPage
         _window = window;
         Canvas.Painter.Demo = Preview;
         Canvas.Painter.Past = window.History;
+        Canvas.Painter.Music = Sound.Bands;
+        Canvas.Painter.Volume = Sound.Volume;
         if (Preview)
         {
             Canvas.Painter.Clock = new DateTime(2026, 12, 23, 21, 34, 0);
         }
         _outcome.IsVisible = false;
-        _install = Look.Button(L.T("Metti su Rainmeter", "Put on Rainmeter"), Install, "primary");
+        _show = Look.Button(L.T("Mostra sullo schermo", "Show on the screen"), ShowPanel, "primary");
+        ToolTip.SetTip(_show, L.T("La disegna Sensor Plus: non serve altro", "Sensor Plus draws it: nothing else is needed"));
+        _hide = Look.Button(L.T("Togli dallo schermo", "Take off the screen"), HidePanel);
+        _install = Look.Button(L.T("Usa Rainmeter", "Use Rainmeter"), Install);
+        _monitor = Look.Button("", () => Chooser());
+        ToolTip.SetTip(_monitor, L.T("Cambia schermo, dimensioni e sfondo", "Change screen, size and background"));
         _back = Look.Button(L.T("Torna a prima", "Go back"), Back);
         ToolTip.SetTip(_back, L.T("Ricarica la disposizione di Rainmeter salvata prima della plancia", "Loads the Rainmeter layout saved before the dashboard"));
         _undo = Look.Button("↶", () => Travel(_past, _future), "icon");
@@ -77,7 +90,7 @@ internal sealed class DashboardPage : IPage
             if (!_filling && _board != null)
             {
                 _board.Locked = !on;
-                Save();
+                Keep();
                 if (Real)
                 {
                     foreach (Piece p in _board.Pieces)
@@ -115,7 +128,6 @@ internal sealed class DashboardPage : IPage
         files.Items.Add(open);
         Button file = Look.Button("File  ▾", () => { });
         file.Flyout = files;
-        _monitor.SelectionChanged += (_, _) => Monitor();
 
         foreach (string t in Palette.Names)
         {
@@ -150,7 +162,7 @@ internal sealed class DashboardPage : IPage
         };
 
         var first = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        first.Children.AddRange([_install, _live, _back, _undo, _redo, model, file, _monitor, _themes, _unlock]);
+        first.Children.AddRange([_live, _show, _hide, _install, _back, _undo, _redo, model, file, _monitor, _themes, _unlock]);
         Canvas.HorizontalAlignment = HorizontalAlignment.Center;
         Canvas.VerticalAlignment = VerticalAlignment.Center;
         _stage = new Border
@@ -176,6 +188,10 @@ internal sealed class DashboardPage : IPage
             {
                 Soon(p.Slot);
             }
+            if (_onPanel)
+            {
+                _window.Panel?.Show(_board!);
+            }
             if (end)
             {
                 if (_past.Count > 0 && _past[^1] == _board!.Write())
@@ -183,7 +199,10 @@ internal sealed class DashboardPage : IPage
                     _past.RemoveAt(_past.Count - 1);
                     Marks();
                 }
-                Save();
+                else
+                {
+                    Save();
+                }
                 Details();
             }
         };
@@ -194,9 +213,11 @@ internal sealed class DashboardPage : IPage
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 12, Margin = new Thickness(16) };
         root.Children.Add(Look.Column(8, first, _outcome));
         root.Children.Add(_body.At(0, 1));
-        View = root;
+        _editor = root;
+        _view.Content = root;
+        View = _view;
         root.SizeChanged += (_, _) => Shape();
-        _live.IsVisible = _back.IsVisible = _unlock.IsVisible = false;
+        _live.IsVisible = _back.IsVisible = _unlock.IsVisible = _hide.IsVisible = false;
         Marks();
         Details();
     }
@@ -267,6 +288,10 @@ internal sealed class DashboardPage : IPage
         if (_board == null)
         {
             First(s.Sensors);
+            if (_board == null)
+            {
+                return;
+            }
         }
         string signature = string.Join('\n', s.Sensors.Where(x => x.Value.HasValue).Select(x => x.Raw.Id + x.Name));
         if (signature != _signature)
@@ -323,32 +348,36 @@ internal sealed class DashboardPage : IPage
             on = _onRainmeter;
         }
         _onRainmeter = on;
+        _onPanel = Preview ? _onPanel : _window.Panel?.On == true;
+        bool away = _onPanel && !Preview && _window.Panel?.Visible != true;
         _install.IsVisible = !on;
-        _live.IsVisible = _unlock.IsVisible = on;
-        _liveText.Text = _link?.Problem is { } problem ? problem : "●  " + L.T("Dal vivo su Rainmeter", "Live on Rainmeter");
-        _liveText.Foreground = _link?.Problem != null ? Look.Warn : Look.Good;
+        _show.IsVisible = !_onPanel;
+        _hide.IsVisible = _onPanel;
+        _unlock.IsVisible = on;
+        _live.IsVisible = on || _onPanel;
+        if (_onPanel && !Preview)
+        {
+            _back.IsVisible = saved != null && RainmeterLink.Open && WindowsTools.LayoutExists(saved);
+        }
+        string? problem = on ? _link?.Problem : away ? L.T("Schermo non collegato", "Screen not connected") : null;
+        _liveText.Text = problem ?? "●  " + (on ? L.T("Dal vivo su Rainmeter", "Live on Rainmeter") : L.T("Dal vivo sullo schermo", "Live on the screen"));
+        _liveText.Foreground = problem != null ? Look.Warn : Look.Good;
     }
 
-    /// <summary>For the preview tool: the state with Rainmeter open.</summary>
+    /// <summary>For the preview tool: the state with the dashboard shown.</summary>
     internal void PretendLive()
     {
-        _onRainmeter = true;
+        _onPanel = true;
         Rainmeter();
-        _back.IsVisible = true;
     }
 
-    /// <summary>For the preview tool: a monitor of another shape.</summary>
+    /// <summary>For the preview tool: a monitor of another shape, chosen as a person does.</summary>
     internal void PretendMonitor(int width, int height)
     {
-        foreach (Piece p in _board!.Pieces)
-        {
-            p.X += (width - _board.Width) / 2;
-            p.Y += height - _board.Height;
-        }
-        (_board.Width, _board.Height) = (width, height);
-        All();
-        Shape();
-        Details();
+        Board then = _board!.Copy();
+        BoardFit.To(then, width, height, 0, p => (Canvas.SceneOf(p).PixelWidth, Canvas.SceneOf(p).PixelHeight));
+        then.Screen = new Area(0, 0, width, height);
+        Replace(then);
     }
 
     private void Follow(string ini)
@@ -375,30 +404,90 @@ internal sealed class DashboardPage : IPage
 
     private void First(IReadOnlyList<SensorState> all)
     {
-        _board = _window.Engine.Ask(s => s.Board?.Copy());
-        Screens();
-        if (_board == null)
+        Board? saved = _window.Engine.Ask(s => s.Board?.Copy());
+        if (saved == null)
         {
-            _board = new Board();
-            Place(_board, Screen());
-            (string? cpu, List<(string Sensor, string Name)> fans) old = OperatingSystem.IsWindows() && !Preview ? WindowsTools.OldDashboard() : (null, []);
-            foreach (Piece p in BoardModels.Make("planet", BoardSensors.For(all, old.cpu), L.English, _board.Width, _board.Floor))
+            // never done before: it asks which screen it is for
+            if (_view.Content == _editor)
             {
-                if (p.Kind == PieceKind.Fan && old.fans.FirstOrDefault(f => f.Sensor == p.Sensor) is { Name.Length: > 0 } before)
-                {
-                    p.Label = before.Name;
-                }
-                _board.Add(p);
+                Chooser();
             }
+            return;
         }
+        Displays.Follow(saved, Monitors);
+        Begin(saved, all);
+    }
+
+    private void Begin(Board board, IReadOnlyList<SensorState> all)
+    {
+        _board = board;
         _filling = true;
         _unlock.IsChecked = !_board.Locked;
         _hue.Value = _board.Hue;
         _filling = false;
         Canvas.Show(_board, all);
-        Wallpaper();
         Marks();
         Shape();
+        Wallpaper();
+    }
+
+    private IReadOnlyList<Area> Monitors => Preview ? PreviewMonitors : BoardPanel.Monitors(_window);
+
+    /// <summary>For the preview tool.</summary>
+    internal static IReadOnlyList<Area> PreviewMonitors { get; set; } = [new(0, 0, 2560, 1440), new(2560, 360, 1920, 1080), new(320, 1440, 1920, 480)];
+
+    private int Taskbar(int monitor)
+    {
+        if (Preview || monitor >= Monitors.Count)
+        {
+            return 0;
+        }
+        Area m = Monitors[monitor];
+        Avalonia.Platform.Screen? s = _window.Screens.All.FirstOrDefault(x => x.Bounds.X == m.Left && x.Bounds.Y == m.Top);
+        return s == null ? 0 : Math.Max(0, s.Bounds.Bottom - s.WorkingArea.Bottom);
+    }
+
+    internal ScreenChooser? Asking { get; private set; }
+
+    /// <summary>Which screen, how large, with what drawing.</summary>
+    internal ScreenChooser Chooser()
+    {
+        (string? cpu, List<(string Sensor, string Name)> fans) old = _board == null && OperatingSystem.IsWindows() && !Preview ? WindowsTools.OldDashboard() : (null, []);
+        var c = new ScreenChooser(_board, Monitors, Taskbar, Sensors, _window.History, Preview, old.cpu, old.fans);
+        c.Done += what =>
+        {
+            _view.Content = _editor;
+            if (what == ScreenChooser.Outcome.Cancel)
+            {
+                return;
+            }
+            Board then = c.Result;
+            if (_board == null)
+            {
+                Begin(then, Sensors);
+                Keep();
+            }
+            else
+            {
+                then.Locked = _board.Locked;
+                Replace(then);
+                Wallpaper();
+            }
+            // the old steps belong to another screen
+            _past.Clear();
+            _future.Clear();
+            Marks();
+            if (what == ScreenChooser.Outcome.Panel)
+            {
+                ShowPanel();
+            }
+            else if (what == ScreenChooser.Outcome.Rainmeter)
+            {
+                Install();
+            }
+        };
+        _view.Content = c.View;
+        return Asking = c;
     }
 
     /// <summary>Wide and low monitors: the picture takes the whole width, the rest goes under it. The others: side by side.</summary>
@@ -484,7 +573,7 @@ internal sealed class DashboardPage : IPage
         from.RemoveAt(from.Count - 1);
         _asked = "";
         // the monitor and the lock are not part of the drawing
-        if ((then.Left, then.Top) == (_board.Left, _board.Top))
+        if ((then.Left, then.Top, then.Width, then.Height) == (_board.Left, _board.Top, _board.Width, _board.Height))
         {
             then.Locked = _board.Locked;
             Replace(then);
@@ -521,7 +610,7 @@ internal sealed class DashboardPage : IPage
             _changed.Add(p.Slot);
         }
         Canvas.Show(_board, Sensors);
-        Save();
+        Keep();
         Marks();
         Later();
     }
@@ -555,6 +644,10 @@ internal sealed class DashboardPage : IPage
             Board copy = _board.Copy();
             _window.Engine.Change(s => s.Board = copy);
         }
+        if (_onPanel && _board != null)
+        {
+            _window.Panel?.Show(_board);
+        }
         if (Real && _board != null)
         {
             foreach (Piece p in _board.Pieces.Where(p => _changed.Contains(p.Slot)))
@@ -578,6 +671,13 @@ internal sealed class DashboardPage : IPage
 
     /// <summary>Written a moment later: a slider would write the file at every step.</summary>
     private void Save()
+    {
+        // changed by hand: it is not the ready-made one any more
+        _board!.Model = null;
+        Keep();
+    }
+
+    private void Keep()
     {
         _unsaved = true;
         Later();
@@ -612,6 +712,7 @@ internal sealed class DashboardPage : IPage
             b.Classes.Set("on", b.Tag as string == _board?.Theme);
         }
         _hue.IsVisible = _board?.Theme == "own";
+        _monitor.Content = L.T("Schermo", "Screen") + (_board == null ? "" : $"  {_board.Width}×{_board.Height}");
     }
 
     private void Theme(string t)
@@ -643,6 +744,7 @@ internal sealed class DashboardPage : IPage
             }
             then.Add(p);
         }
+        then.Model = name;
         Canvas.Choose(null);
         Replace(then);
     }
@@ -991,63 +1093,9 @@ internal sealed class DashboardPage : IPage
 
     // --- monitors, files, Rainmeter
 
-    private Avalonia.Platform.Screen? Screen() => (_monitor.SelectedItem as ComboBoxItem)?.Tag as Avalonia.Platform.Screen;
-
-    private void Screens()
-    {
-        _filling = true;
-        _monitor.Items.Clear();
-        int best = -1;
-        foreach (Avalonia.Platform.Screen x in _window.Screens.All)
-        {
-            PixelRect r = x.Bounds;
-            _monitor.Items.Add(new ComboBoxItem { Content = $"{r.Width}x{r.Height}" + (x.IsPrimary ? L.T(" (principale)", " (main)") : ""), Tag = x });
-            bool mine = _board != null && _board.Left == r.X && _board.Top == r.Y;
-            // a small second monitor is there for this
-            if (best < 0 || mine || (_board == null && r.Width / (double)r.Height >= Wide && !x.IsPrimary))
-            {
-                best = _monitor.Items.Count - 1;
-            }
-        }
-        _monitor.SelectedIndex = best;
-        _filling = false;
-        if (_board != null)
-        {
-            Place(_board, Screen());
-        }
-    }
-
-    /// <summary>The board takes the size of the monitor; pieces stay in the middle and at the bottom.</summary>
-    private static void Place(Board b, Avalonia.Platform.Screen? s)
-    {
-        PixelRect r = Preview ? new PixelRect(0, 0, b.Width, b.Height) : s?.Bounds ?? new PixelRect(0, 0, 1920, 1080);
-        int bar = Preview || s == null ? 0 : Math.Max(0, r.Bottom - s.WorkingArea.Bottom);
-        foreach (Piece p in b.Pieces)
-        {
-            p.X += (r.Width - b.Width) / 2;
-            p.Y += r.Height - bar - b.Floor;
-        }
-        (b.Left, b.Top, b.Width, b.Height, b.Taskbar) = (r.X, r.Y, r.Width, r.Height, bar);
-    }
-
-    private void Monitor()
-    {
-        if (_filling || _board == null || Screen() is not { } s)
-        {
-            return;
-        }
-        Place(_board, s);
-        _past.Clear();
-        _future.Clear();
-        Wallpaper();
-        All();
-        Shape();
-        Details();
-    }
-
     private void Wallpaper()
     {
-        Canvas.Background(OperatingSystem.IsWindows() && !Preview ? WindowsTools.Wallpaper(_board!.Left, _board.Top) : null);
+        Canvas.Background(OperatingSystem.IsWindows() && !Preview ? WindowsTools.Wallpaper(_board!.Screen?.Left ?? _board.Left, _board.Screen?.Top ?? _board.Top) : null);
     }
 
     private static FilePickerFileType Kind => new("Sensor Plus") { Patterns = ["*.splus"] };
@@ -1101,12 +1149,13 @@ internal sealed class DashboardPage : IPage
     {
         Board then = Core.Board.Read(text);
         Remember(null);
-        foreach (Piece p in then.Pieces)
+        var maker = new Maker(then, Sensors, L.English);
+        BoardFit.To(then, _board!.Width, _board.Height, _board.Taskbar, p =>
         {
-            p.X += (_board!.Width - then.Width) / 2;
-            p.Y += _board.Floor - then.Floor;
-        }
-        (then.Left, then.Top, then.Width, then.Height, then.Taskbar, then.Locked) = (_board!.Left, _board.Top, _board.Width, _board.Height, _board.Taskbar, _board.Locked);
+            Scene s = maker.Make(p);
+            return (s.PixelWidth, s.PixelHeight);
+        });
+        (then.Left, then.Top, then.Screen, then.Dark, then.OnTop, then.Locked) = (_board.Left, _board.Top, _board.Screen, _board.Dark, _board.OnTop, _board.Locked);
         BoardSensors usual = BoardSensors.For(Sensors);
         int missing = 0;
         string? Mine(string? id)
@@ -1141,26 +1190,86 @@ internal sealed class DashboardPage : IPage
             : L.T($"Plancia importata: {missing} pezzi aspettano un sensore di questo PC.", $"Dashboard imported: {missing} pieces are waiting for a sensor of this PC."), missing == 0);
     }
 
-    private void Install()
+    private (int, int) Size(Piece p) => (Canvas.SceneOf(p).PixelWidth, Canvas.SceneOf(p).PixelHeight);
+
+    private void ShowPanel()
     {
-        if (_window.Last is not { } last || _board == null)
+        if (_board == null || Preview)
         {
             return;
         }
+        string text = "";
         try
         {
-            if (!OperatingSystem.IsWindows())
+            if (OperatingSystem.IsWindows() && RainmeterLink.Open && WindowsTools.RainmeterFound())
             {
-                return;
+                (string? saved, IReadOnlyList<string> under) = Core.Dashboard.MakeRoom(WindowsTools.RainmeterData, WindowsTools.SkinsFolder(), _board, Size, DateTime.Now, L.English, Monitors);
+                foreach (string config in under)
+                {
+                    RainmeterLink.Send($"!DeactivateConfig \"{config}\"");
+                }
+                _onDesk.Clear();
+                _quiet = DateTime.UtcNow.AddSeconds(12);
+                _onRainmeter = false;
+                if (saved != null)
+                {
+                    _window.Engine.Change(s => s.DashboardBefore = saved);
+                    text = L.T($" Ho chiuso le skin di Rainmeter che stavano sotto; la disposizione di prima è salvata come \"{saved}\".",
+                        $" The Rainmeter skins under it were closed; the layout of before is saved as \"{saved}\".");
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            text = " Rainmeter: " + e.Message;
+        }
+        Board copy = _board.Copy();
+        _window.Engine.Change(s => (s.Board, s.Panel) = (copy, true));
+        _window.Panel?.Show(_board);
+        Rainmeter();
+        Tell((_window.Panel?.Visible == true ? L.T("La plancia è sullo schermo: ogni modifica si vede subito. Resta finché Sensor Plus è aperto, anche vicino all'orologio.",
+                "The dashboard is on the screen: every change is seen at once. It stays as long as Sensor Plus is open, near the clock too.")
+            : L.T("Lo schermo scelto non è collegato: la plancia compare da sola quando lo colleghi.", "The screen chosen is not connected: the dashboard appears by itself when you connect it.")) + text, true);
+    }
+
+    private void HidePanel()
+    {
+        _window.Panel?.Hide();
+        _onPanel = false;
+        _window.Engine.Change(s => s.Panel = false);
+        _outcome.IsVisible = false;
+        Rainmeter();
+    }
+
+    private async void Install()
+    {
+        if (_window.Last is not { } last || _board == null || _busy || !OperatingSystem.IsWindows() || Preview)
+        {
+            return;
+        }
+        if (!WindowsTools.RainmeterInstalled && !RainmeterLink.Open)
+        {
+            Tell(L.T("Rainmeter non è installato: si installa dalla pagina Rainmeter. Per vedere la plancia non serve, basta \"Mostra sullo schermo\".",
+                "Rainmeter is not installed: install it from the Rainmeter page. The dashboard does not need it, \"Show on the screen\" is enough."), false);
+            return;
+        }
+        _busy = true;
+        try
+        {
+            if (!RainmeterLink.Open)
+            {
+                Tell(L.T("Apro Rainmeter...", "Opening Rainmeter..."), true);
+                await WindowsTools.StartRainmeter();
             }
             Dictionary<string, byte[]> files = Skin.Files(_board, last.Sensors, L.English);
             (string? saved, IReadOnlyList<string> closed, bool loaded) = WindowsTools.InstallDashboard(files, _board,
-                p => (Canvas.SceneOf(p).PixelWidth, Canvas.SceneOf(p).PixelHeight), L.English,
-                _window.Screens.All.OrderByDescending(x => x.IsPrimary).Select(x => new Area(x.Bounds.X, x.Bounds.Y, x.Bounds.Width, x.Bounds.Height)).ToList());
+                Size, L.English, Monitors);
+            _window.Panel?.Hide();
             Board copy = _board.Copy();
             _window.Engine.Change(s =>
             {
                 s.Board = copy;
+                s.Panel = false;
                 s.DashboardBefore = saved ?? s.DashboardBefore;
                 s.PluginBlock = true;
             });
@@ -1183,10 +1292,18 @@ internal sealed class DashboardPage : IPage
         {
             Tell(e.Message, false);
         }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private void Back()
     {
+        if (_onPanel)
+        {
+            HidePanel();
+        }
         string name = _window.Engine.Ask(s => s.DashboardBefore)!;
         bool done = WindowsTools.LoadLayout(name);
         _iniTime = _quiet = default;

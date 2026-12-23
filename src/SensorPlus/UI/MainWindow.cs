@@ -28,6 +28,9 @@ public sealed class MainWindow : Window
     internal Keeper Keeper { get; }
     public bool AllowClose { get; set; }
     public Tray? Tray { get; set; }
+
+    /// <summary>The dashboard drawn by the program itself; null in the preview tool.</summary>
+    internal BoardPanel? Panel { get; set; }
     public Snapshot? Last { get; private set; }
 
     /// <summary>Set by the preview tool: a line says that the values are invented.</summary>

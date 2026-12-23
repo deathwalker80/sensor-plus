@@ -61,6 +61,9 @@ jobs:
       - name: The same tests, on Windows
         shell: pwsh
         run: ./tests-exe/SensorPlus.Tests.exe
+      - name: The panel without Rainmeter, then Rainmeter installed and configured from the program
+        shell: powershell
+        run: ./tests/windows/panel.ps1 -Packages packages -Shots shots
       - name: The dashboard, in the real Rainmeter
         shell: powershell
         run: ./tests/windows/dashboard.ps1 -Tests tests-exe -Packages packages -Shots shots

@@ -20,6 +20,9 @@ internal sealed class RainmeterPage : IPage
     private readonly Dictionary<SensorKind, Button> _chips = [];
     private SensorKind _kind = SensorKind.Temperature;
     private string _signature = "";
+    private readonly RainmeterManager _manager = new();
+    private readonly Control _data;
+    private readonly Control[] _tabs;
 
     public Control View { get; }
 
@@ -64,12 +67,32 @@ internal sealed class RainmeterPage : IPage
             Look.Text(L.T("Value accetta Current, Min, Max, Alarm, Name, Hardware, Unit. Il testo già pronto di ogni sensore si copia dalla pagina Sensori.",
                 "Value takes Current, Min, Max, Alarm, Name, Hardware, Unit. The ready text of each sensor is copied from the Sensors page."), "dim", true));
 
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12, Margin = new Thickness(16) };
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
         g.Children.Add(Look.Card(left));
         g.Children.Add(Look.Card(new ScrollViewer { Content = right, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }).At(1));
-        View = g;
+        _manager.Changed += Plugin;
+        _data = g;
+        _tabs = [Look.Button(L.T("Gestione", "Manage"), () => Tab(0), "chip"), Look.Button(L.T("Dati per le skin", "Data for the skins"), () => Tab(1), "chip")];
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 12, Margin = new Thickness(16) };
+        root.Children.Add(Look.Buttons(_tabs));
+        root.Children.Add(_manager.View.At(0, 1));
+        root.Children.Add(_data.At(0, 1));
+        View = root;
+        Tab(0);
         Marks();
         Plugin();
+    }
+
+    internal RainmeterManager Manager => _manager;
+
+    internal void Tab(int tab)
+    {
+        _manager.View.IsVisible = tab == 0;
+        _data.IsVisible = tab == 1;
+        for (int i = 0; i < _tabs.Length; i++)
+        {
+            _tabs[i].Classes.Set("on", i == tab);
+        }
     }
 
     private static Border Code(string text) => new()
@@ -155,6 +178,10 @@ internal sealed class RainmeterPage : IPage
 
     public void Display(Snapshot s)
     {
+        if (_manager.View.IsVisible)
+        {
+            _manager.Display();
+        }
         List<SensorState> shown = s.Sensors.Where(x => x.Raw.Kind == _kind && x.Config.Slot.HasValue).OrderBy(x => x.Config.Slot).ToList();
         string signature = _kind + string.Join('\n', shown.Select(x => x.Config.Slot + x.Raw.Id + x.Name));
         if (signature != _signature)

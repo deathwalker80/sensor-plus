@@ -97,7 +97,7 @@ function Press($name) {
 }
 Press "Dashboard"
 Shot "editor"
-Press "Put on Rainmeter"
+Press "Use Rainmeter"
 Start-Sleep 5
 Press "+ Clock"
 Start-Sleep 12

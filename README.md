@@ -3,7 +3,7 @@
 Windows program that reads temperatures, fans, voltages, loads and disks, and hands them to Rainmeter. Skins made for
 SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWalkeR.
 
-**Status: 0.1.0, first public version, tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+**Status: 0.1.1, tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Fan control is off until you turn it on, and has not been tried on
 a real motherboard yet.

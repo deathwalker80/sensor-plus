@@ -47,6 +47,27 @@ public static class Updates
         throw new FileNotFoundException(file);
     }
 
+    public const string RainmeterLatest = "https://api.github.com/repos/rainmeter/rainmeter/releases/latest";
+
+    /// <summary>Rainmeter's own installer, from its project's release. The same rules: its address, and a SHA-256 to check it with.</summary>
+    public static Update Rainmeter(string json)
+    {
+        using JsonDocument doc = JsonDocument.Parse(json);
+        foreach (JsonElement a in doc.RootElement.GetProperty("assets").EnumerateArray())
+        {
+            string name = a.GetProperty("name").GetString() ?? "";
+            string url = a.GetProperty("browser_download_url").GetString() ?? "";
+            string digest = a.TryGetProperty("digest", out JsonElement d) ? d.GetString() ?? "" : "";
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(name, @"^Rainmeter-(\d+\.\d+(?:\.\d+){0,2})\.exe$");
+            if (m.Success && url.StartsWith("https://github.com/rainmeter/rainmeter/releases/download/", StringComparison.Ordinal)
+                && digest.StartsWith("sha256:", StringComparison.Ordinal) && digest.Length == 71)
+            {
+                return new Update(Version.Parse(m.Groups[1].Value), "https://www.rainmeter.net/", name, url, digest[7..]);
+            }
+        }
+        throw new FileNotFoundException("Rainmeter-*.exe");
+    }
+
     /// <summary>0.1.0.0 and 0.1.0 are the same version.</summary>
     private static Version Short(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
 

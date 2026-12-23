@@ -210,6 +210,30 @@ public static class Dashboard
     }
 
     /// <summary>
+    /// For the panel of Sensor Plus, which takes the same room: the open skins that would be under it, pieces included. The layout of
+    /// now is saved first, when there is something to close that is not ours.
+    /// </summary>
+    public static (string? Saved, IReadOnlyList<string> Under) MakeRoom(string rainmeterData, string skinsFolder, Board board, Func<Piece, (int Width, int Height)> size,
+        DateTime now, bool english, IReadOnlyList<Area> monitors)
+    {
+        string ini = Path.Combine(rainmeterData, "Rainmeter.ini");
+        string text = System.IO.File.ReadAllText(ini);
+        List<string> ours = RainmeterSkins.States(text).Where(s => s.Value.Active > 0 && s.Key.StartsWith(@"SensorPlus\", StringComparison.OrdinalIgnoreCase)).Select(s => s.Key).ToList();
+        IReadOnlyList<string> closed = MakeLayout(text, board, size, monitors, (config, file, key) => InSkin(skinsFolder, config, file, key)).Closed;
+        string? saved = closed.Count > 0 && ours.Count == 0 ? Save(rainmeterData, now, english) : null;
+        return (saved, [.. ours, .. closed]);
+    }
+
+    private static string Save(string rainmeterData, DateTime now, bool english)
+    {
+        string saved = (english ? "Before Sensor Plus " : "Prima di Sensor Plus ") + now.ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture);
+        string folder = Path.Combine(rainmeterData, "Layouts", saved);
+        Directory.CreateDirectory(folder);
+        System.IO.File.Copy(Path.Combine(rainmeterData, "Rainmeter.ini"), Path.Combine(folder, "Rainmeter.ini"), true);
+        return saved;
+    }
+
+    /// <summary>
     /// Saves the layout of now under a name of its own, writes skins and layout. Returns the name of the saved one, or null when
     /// the dashboard was already open (what was there before it is saved already), and the skins it closes.
     /// </summary>
@@ -221,10 +245,7 @@ public static class Dashboard
         string? saved = null;
         if (!Regex.IsMatch(text, @"\[SensorPlus\\(Planet|Pieces\\\d\d)\]\s*Active=[1-9]", RegexOptions.IgnoreCase))
         {
-            saved = (english ? "Before Sensor Plus " : "Prima di Sensor Plus ") + now.ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture);
-            string folder = Path.Combine(rainmeterData, "Layouts", saved);
-            Directory.CreateDirectory(folder);
-            System.IO.File.Copy(ini, Path.Combine(folder, "Rainmeter.ini"), true);
+            saved = Save(rainmeterData, now, english);
         }
         Write(Path.Combine(skinsFolder, "SensorPlus"), files);
         (string layout, IReadOnlyList<string> closed) = MakeLayout(text, board, size, monitors,

@@ -35,6 +35,12 @@ public sealed class Painter : IDisposable
 
     public DateTime? Clock { get; set; }
 
+    /// <summary>What the PC is playing: a bar from 0 to 1 for each band. Null: an invented one.</summary>
+    public Func<double[]?>? Music { get; set; }
+
+    /// <summary>Volume of Windows from 0 to 1; null when there is no sound device.</summary>
+    public Func<(double Level, bool Muted)?>? Volume { get; set; }
+
     public void Values(IReadOnlyList<SensorState> all)
     {
         _sensors = all.GroupBy(s => s.Raw.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -223,6 +229,17 @@ public sealed class Painter : IDisposable
     public void Step(double seconds)
     {
         _time += seconds;
+        if (Music != null && !Demo)
+        {
+            double[]? now = Music();
+            for (int i = 0; i < _bars.Length; i++)
+            {
+                double to = now != null && i < now.Length ? now[i] : 0;
+                // up at once, down slowly
+                _bars[i] = Math.Max(to, _bars[i] - seconds * 2.2);
+            }
+            return;
+        }
         for (int i = 0; i < _bars.Length; i++)
         {
             double wave = Math.Max(0, .5 + .5 * Math.Sin(_time * 2.2 + i * .55) * Math.Sin(_time * 1.3 + i * .17)) * (1 - i / 80.0);
@@ -318,13 +335,14 @@ public sealed class Painter : IDisposable
                     }
                     break;
                 case VolumeBar v:
+                    (double Level, bool Muted)? sound = Demo || Volume == null ? (.62, false) : Volume();
                     using (SKPaint off = Ink.Fill(p.Off, .2))
                     using (SKPaint on = Ink.Fill(Palette.Mix(p.Main, p.Pale, .4)))
                     {
                         c.DrawRect(v.Place, off);
-                        c.DrawRect(v.Place.Left, v.Place.Top, v.Place.Width * .62f, v.Place.Height, on);
+                        c.DrawRect(v.Place.Left, v.Place.Top, v.Place.Width * (float)(sound is { Muted: false } on1 ? on1.Level : 0), v.Place.Height, on);
                     }
-                    Write(c, new Label("", "", s.Width, 19, 600, 13.5f, SKColors.White, Side.Right), "62%", SKColors.White, null, 0);
+                    Write(c, new Label("", "", s.Width, 19, 600, 13.5f, SKColors.White, Side.Right), sound == null ? "--" : sound.Value.Muted ? v.Muted : Maker.Format(sound.Value.Level * 100, 0) + "%", SKColors.White, null, 0);
                     break;
             }
         }

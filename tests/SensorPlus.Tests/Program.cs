@@ -222,7 +222,7 @@ string[] cfg =
 }
 
 {
-    // as on the first PC: numbers given by build 2, with the secondary sensors in, and a skin that uses 1 and 8
+    // as on the first PC: numbers given by an early version, with the secondary sensors in, and a skin that uses 1 and 8
     var settings = new Settings();
     var engine = new Engine(new DemoSource(), settings, file);
     engine.Tick();
@@ -602,6 +602,85 @@ string[] cfg =
             Check($"dashboard: {model}, {pc}: no section twice, every picture there, all inside the monitor", good);
         }
     }
+    // every ready-made one on every shape of screen: inside it, and no piece over another (rings may touch the round planet)
+    (int, int)[] shapes = [(1920, 480), (1280, 480), (1280, 400), (1024, 600), (800, 480), (480, 480), (720, 720), (480, 800), (600, 1024), (480, 1920), (400, 1280), (1920, 1080), (3840, 2160), (1366, 768), (320, 240)];
+    var wrong = new List<string>();
+    var adapted = new List<string>();
+    foreach ((int w, int h) in shapes)
+    {
+        foreach (string model in BoardModels.Names)
+        {
+            var one = new Board { Width = w, Height = h };
+            BoardModels.Make(model, usual, false, w, h).ForEach(p => one.Add(p));
+            Judge(one, model, wrong, w < 400);
+        }
+        foreach (string model in new[] { "planet", "gauges", "minimal" })
+        {
+            Board one = Made(model, all, false);
+            one.Pieces.RemoveAll(p => p.Slot % 4 == 3);
+            var maker = new Maker(one, all, false);
+            BoardFit.To(one, w, h, 0, p => (maker.Make(p).PixelWidth, maker.Make(p).PixelHeight));
+            Judge(one, model + " changed by hand", adapted, w < 400);
+        }
+    }
+    void Judge(Board b, string name, List<string> bad, bool tiny)
+    {
+        var boxes = b.Pieces.Where(p => p.Kind != PieceKind.Panel).Select(p => (p, s: new Maker(b, all, false).Make(p))).Select(x => (x.p, x: x.p.X, y: x.p.Y, r: x.p.X + x.s.PixelWidth, b: x.p.Y + x.s.PixelHeight)).ToList();
+        if (tiny)
+        {
+            return; // pieces have a smallest size: on a screen like this it is enough not to fail
+        }
+        foreach (var a in boxes)
+        {
+            if (a.x < 0 || a.y < 0 || a.r > b.Width + 1 || a.b > b.Height + 1)
+            {
+                bad.Add($"{b.Width}x{b.Height} {name}: {a.p.Kind} {a.p.Label} out {a.x},{a.y} {a.r},{a.b}");
+            }
+            foreach (var o in boxes.Where(o => o.p.Slot > a.p.Slot && a.p.Kind != PieceKind.Planet && o.p.Kind != PieceKind.Planet))
+            {
+                if (Math.Min(a.r, o.r) - Math.Max(a.x, o.x) > 3 && Math.Min(a.b, o.b) - Math.Max(a.y, o.y) > 3)
+                {
+                    bad.Add($"{b.Width}x{b.Height} {name}: {a.p.Kind} {a.p.Label}{a.p.Drive} over {o.p.Kind} {o.p.Label}{o.p.Drive}");
+                }
+            }
+        }
+    }
+    wrong.Concat(adapted).Take(12).ToList().ForEach(Console.WriteLine);
+    Check("screens: ready-made dashboards fit every shape", wrong.Count == 0);
+    Check("screens: a dashboard changed by hand fits every shape", adapted.Count == 0);
+    Area[] desk = [new(0, 0, 2560, 1440), new(2560, 0, 1920, 1080), new(1517, 1440, 1920, 480)];
+    var follow = new Board { Left = 1517, Top = 1440, Width = 1920, Height = 480, Screen = desk[2] };
+    Check("screens: the small one is suggested, found again when moved, and missed when away", Displays.Suggest(desk) == 2 && Displays.Suggest(desk[..1]) == 0
+        && Displays.Follow(follow, [desk[0], new(-1920, 0, 1920, 480)]) && (follow.Left, follow.Top) == (-1920, 0) && !Displays.Follow(follow, desk[..2]));
+    var part = new Board { Left = 100, Top = 50, Width = 800, Height = 300, Screen = new(0, 0, 1920, 480) };
+    Check("screens: a part of a screen keeps its place in it", Displays.Follow(part, [desk[0], new(2560, 0, 1920, 480)]) && (part.Left, part.Top) == (2660, 50) && Board.Read(part.Write()).Screen == part.Screen);
+
+    string skinsAt = Path.Combine(folder, "Skins of others");
+    foreach (string f in new[] { "A/One/b.ini", "A/One/a.ini", "A/@Resources/no.ini", "SensorPlus/Pieces/01/Piece.ini", "Root/Root.ini" })
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(skinsAt, f))!);
+        File.WriteAllText(Path.Combine(skinsAt, f), "");
+    }
+    Check("Rainmeter: skins listed and numbered as it does", RainmeterSkins.List(skinsAt).Select(f => $"{f.Config}/{f.File}/{f.Number}").SequenceEqual([@"A\One/a.ini/1", @"A\One/b.ini/2", "Root/Root.ini/1"]));
+    Dictionary<string, SkinState> states = RainmeterSkins.States("[Rainmeter]\r\nLogging=0\r\n\r\n[A\\One]\r\nActive=2\r\nAlwaysOnTop=-2\r\nAlphaValue=120\r\nDraggable=0\r\n[Root]\r\nActive=0\r\n");
+    Check("Rainmeter: its settings read", states.Count == 2 && states["a\\one"] == new SkinState(2, -2, 120, false, false) && states["Root"] == new SkinState(0, 0, 255, true, false));
+    Check("Rainmeter: a layout name that Windows and Rainmeter take", RainmeterSkins.LayoutName(" a\"b/../c. ") == "ab..c" && RainmeterSkins.LayoutName("\"..\"") == null);
+    string Setup(string name, string site) => "{\"assets\":[{\"name\":\"" + name + "\",\"digest\":\"sha256:" + new string('a', 64) + "\",\"browser_download_url\":\"" + site + name + "\"}]}";
+    const string home = "https://github.com/rainmeter/rainmeter/releases/download/v5.0.2.5419/";
+    Check("Rainmeter: only its own installer, from its own address", Updates.Rainmeter(Setup("Rainmeter-5.0.2.exe", home)).Version == new Version(5, 0, 2)
+        && Throws(() => Updates.Rainmeter(Setup("Rainmeter-5.0.2.exe", "https://example.com/"))) && Throws(() => Updates.Rainmeter(Setup("Other.exe", home))));
+    static bool Throws(Action a)
+    {
+        try
+        {
+            a();
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            return true;
+        }
+    }
     Check("dashboard: small PC, only what is there", Made("planet", few, true).Pieces.All(p => p.Kind != PieceKind.Fan) && Made("planet", few, true).Pieces.Count(p => p.Kind == PieceKind.Ring) == 1
         && !new Maker(Made("planet", few, true), few, true).Make(Made("planet", few, true).Pieces[0]).Elements.Any(e => e.Name.StartsWith("Gpu")));
     Board board = Made("planet", all, false);
@@ -693,6 +772,10 @@ string[] cfg =
     Check("dashboard: installed again, nothing to save and nothing twice", Dashboard.Install(data, skins, files, board, Size, DateTime.Now, false, screens) is (null, { Count: 0 })
         && File.ReadAllText(Path.Combine(data, "Layouts", "Sensor Plus", "Rainmeter.ini")) == made && Dashboard.Write(Path.Combine(skins, "SensorPlus"), files) == 0);
     Check("dashboard: pieces dragged on the desktop are found again", Dashboard.ReadPlaces(made.Replace("WindowX=2344", "WindowX=2300"), board) is var places && places[1] == (783, 0) && places.Count == board.Pieces.Count);
+    File.WriteAllText(Path.Combine(data, "Rainmeter.ini"), "[Ageo\\Date]\nActive=1\nWindowX=1517\nWindowY=1449\n[SysDash\\Dash]\nActive=1\nWindowX=2182\nWindowY=1440\n", System.Text.Encoding.Unicode);
+    (string? roomSaved, IReadOnlyList<string> under) = Dashboard.MakeRoom(data, skins, board, Size, new DateTime(2026, 12, 23, 9, 5, 0), false, screens);
+    Check("panel: only the skins under it are closed, and the layout is saved first", roomSaved == "Prima di Sensor Plus 2026-12-23 09.05" && under.SequenceEqual([@"SysDash\Dash"])
+        && File.Exists(Path.Combine(data, "Layouts", roomSaved, "Rainmeter.ini")));
     Piece shifted = board.Pieces[1];
     shifted.X += 11;
     Dashboard.Remember(data, board);

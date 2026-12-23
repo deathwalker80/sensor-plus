@@ -116,8 +116,89 @@ public static class WindowsTools
         return null;
     }
 
+    public static bool RainmeterInstalled => RainmeterProgram() != null;
+
+    public static string? RainmeterVersion() => RainmeterProgram() is { } exe ? FileVersionInfo.GetVersionInfo(exe).FileVersion : null;
+
     /// <summary>
-    /// Choices written in the dashboard of the first builds, when it is there: the user may have changed them by hand in the skins.
+    /// Opens it through Explorer: started from here it would have administrator rights, and so would the skins. False: it did not open in time.
+    /// </summary>
+    public static async Task<bool> StartRainmeter()
+    {
+        if (RainmeterProgram() is not { } exe)
+        {
+            return false;
+        }
+        if (!Boards.RainmeterLink.Open)
+        {
+            using Process? p = Process.Start(new ProcessStartInfo("explorer.exe", "\"" + exe + "\"") { UseShellExecute = false });
+        }
+        for (int i = 0; i < 100; i++)
+        {
+            if (Boards.RainmeterLink.Open && RainmeterFound())
+            {
+                // its skins come a moment after its window
+                await Task.Delay(1500);
+                return true;
+            }
+            await Task.Delay(200);
+        }
+        return false;
+    }
+
+    /// <summary>Downloads Rainmeter from its project, checks it and installs it with its usual choices, without questions.</summary>
+    public static async Task InstallRainmeter(HttpClient http, Action<int> percent)
+    {
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", "SensorPlus-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Core.Update setup = Core.Updates.Rainmeter(await http.GetStringAsync(Core.Updates.RainmeterLatest));
+            string file = await Core.Updates.Download(http, setup, folder, percent);
+            percent(-1);
+            using Process p = Process.Start(new ProcessStartInfo(file, "/S /AUTOSTARTUP=1 /RESTART=0") { UseShellExecute = false }) ?? throw new InvalidOperationException(file);
+            await p.WaitForExitAsync();
+            if (!RainmeterInstalled)
+            {
+                throw new InvalidOperationException("Rainmeter: " + p.ExitCode);
+            }
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Windows empties this folder by itself
+            }
+        }
+    }
+
+    private static string StartupLink(bool everybody) => Path.Combine(Environment.GetFolderPath(everybody ? Environment.SpecialFolder.CommonStartup : Environment.SpecialFolder.Startup), "Rainmeter.lnk");
+
+    public static bool RainmeterStartsWithWindows() => File.Exists(StartupLink(true)) || File.Exists(StartupLink(false));
+
+    public static void SetRainmeterStart(bool on)
+    {
+        if (!on)
+        {
+            File.Delete(StartupLink(true));
+            File.Delete(StartupLink(false));
+        }
+        else if (RainmeterProgram() is { } exe && !RainmeterStartsWithWindows())
+        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+            dynamic link = shell.CreateShortcut(StartupLink(false));
+            link.TargetPath = exe;
+            link.WorkingDirectory = Path.GetDirectoryName(exe);
+            link.Save();
+        }
+    }
+
+    /// <summary>
+    /// Choices written in the dashboard of the first version, when it is there: the user may have changed them by hand in the skins.
     /// </summary>
     public static (string? Cpu, List<(string Sensor, string Name)> Fans) OldDashboard()
     {

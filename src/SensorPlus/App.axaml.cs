@@ -38,14 +38,22 @@ public sealed class App : Application
         window.Tray = tray;
         updater.Changed += () => tray.Offer(updater.Found, updater.Install);
         updater.Leaving += () => Quit(desktop, window, engine);
+        var panel = new BoardPanel(window);
+        window.Panel = panel;
+        if (settings is { Panel: true, Board: { } board })
+        {
+            panel.Show(board);
+        }
         engine.Updated += s => Dispatcher.UIThread.Post(() =>
         {
             window.Display(s);
             tray.Display(s);
+            panel.Values(s.Sensors);
         });
         desktop.ShutdownRequested += (_, _) => window.AllowClose = true;
         desktop.Exit += (_, _) =>
         {
+            panel.Dispose();
             tray.Dispose();
             engine.Dispose();
             keeper.Dispose();

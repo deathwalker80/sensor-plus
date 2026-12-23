@@ -19,6 +19,22 @@ HistoryPage.AtOnce = true;
 DashboardPage.Preview = true;
 string? aida = null;
 AccuracyPage.Source = () => aida;
+// a Rainmeter that does not exist, with a few skins
+string rain = Path.Combine(Path.GetTempPath(), "sp-shots-rainmeter");
+if (Directory.Exists(rain))
+{
+    Directory.Delete(rain, true);
+}
+foreach (string f in new[] { @"illustro\Clock\Clock.ini", @"illustro\Disk\1 Disk.ini", @"illustro\Disk\2 Disks.ini", @"illustro\System\System.ini", @"illustro\Network\Network.ini", @"SysDash\Dash\Dash.ini", @"SysDash\GPU\gputemp.ini", @"Ageo\Date\Date.ini" })
+{
+    string at = Path.Combine(rain, "Skins", f.Replace('\\', Path.DirectorySeparatorChar));
+    Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+    File.WriteAllText(at, "[Rainmeter]\n");
+}
+Directory.CreateDirectory(Path.Combine(rain, "Layouts", "Prima di Sensor Plus"));
+File.WriteAllText(Path.Combine(rain, "Rainmeter.ini"), "[Rainmeter]\n[SysDash\\Dash]\nActive=1\nAlwaysOnTop=-2\n[Ageo\\Date]\nActive=1\nAlphaValue=200\n[illustro\\Disk]\nActive=2\n");
+File.Copy(Path.Combine(rain, "Rainmeter.ini"), Path.Combine(rain, "Layouts", "Prima di Sensor Plus", "Rainmeter.ini"));
+RainmeterManager.Pretend = rain;
 
 // room of the window in points: screen / scale, minus taskbar (48) and title bar (32)
 (string name, int w, int h)[] screens =
@@ -81,6 +97,7 @@ foreach ((string name, int w, int h) in screens)
         Turn(1);
         Shot("1-sensors");
         window.Go(4);
+        ((RainmeterPage)Page(4)).Manager.Choose(@"SysDash\Dash");
         Shot("2-rainmeter");
         window.Go(7);
         if (args.Length > 1)
@@ -94,6 +111,7 @@ foreach ((string name, int w, int h) in screens)
         }
         Shot("3-settings");
         window.Go(4);
+        ((RainmeterPage)Page(4)).Tab(1);
         Turn(1);
         Shot("4-rainmeter-imported");
         window.Go(0);
@@ -153,6 +171,13 @@ foreach ((string name, int w, int h) in screens)
         }
         window.Go(5);
         Turn(1);
+        var asked = (DashboardPage)Page(5);
+        Shot("a-screen");
+        asked.Asking!.Pick(480, 800, "gauges");
+        Shot("a-screen-portrait");
+        asked.Chooser();
+        asked.Asking.Finish(ScreenChooser.Outcome.Edit);
+        Turn(1);
         Shot("a-dashboard");
         var plancia = (DashboardPage)Page(5);
         plancia.PretendLive();
@@ -196,8 +221,13 @@ foreach ((string name, int w, int h) in screens)
             Console.WriteLine($"piece dragged and undone: {undone} ({x0},{y0} {x1},{y1} {back.X},{back.Y}), resized {grown}% and undone: {again == 100}, sensor added: {added}, saved: {kept}");
             cut += undone && grown > 100 && again == 100 && added && kept ? 0 : 1;
         }
-        plancia.PretendMonitor(2560, 1440);
-        Shot("a-dashboard-tall");
+        plancia.Chooser();
+        Shot("a-screen-again");
+        plancia.Asking!.Finish(ScreenChooser.Outcome.Cancel);
+        plancia.PretendMonitor(480, 800);
+        Shot("a-dashboard-portrait");
+        plancia.PretendMonitor(1024, 600);
+        Shot("a-dashboard-small");
         window.Go(6);
         Turn(1);
         Shot("b-accuracy-closed");

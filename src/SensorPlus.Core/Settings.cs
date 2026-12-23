@@ -11,7 +11,7 @@ public sealed class Settings
     public string? Language { get; set; }
     public int IntervalSeconds { get; set; } = 1;
 
-    /// <summary>Up to build 5 the usual pause was 2 seconds, disks included.</summary>
+    /// <summary>In 0.1.0 the usual pause was 2 seconds, disks included.</summary>
     public bool FastReadings { get; set; }
     public bool StartHidden { get; set; }
     public bool CloseToTray { get; set; } = true;
@@ -35,6 +35,9 @@ public sealed class Settings
     public Dictionary<string, FanSetting> Fans { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public Board? Board { get; set; }
+
+    /// <summary>The dashboard is shown by Sensor Plus itself, without Rainmeter.</summary>
+    public bool Panel { get; set; }
 
     /// <summary>Rainmeter layout saved before the dashboard was installed.</summary>
     public string? DashboardBefore { get; set; }

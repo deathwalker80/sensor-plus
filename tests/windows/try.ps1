@@ -62,7 +62,15 @@ Shot "msi-wizard"
 Stop-Process $w -Force
 Start-Sleep -Seconds 3
 
+# from the first public version to this one
+$old = Join-Path $env:TEMP "Sensor-Plus-0.1.0.msi"
+Invoke-WebRequest "https://github.com/deathwalker80/sensor-plus/releases/download/v0.1.0/Sensor-Plus-0.1.0.msi" -OutFile $old -UseBasicParsing
+Msi "/i `"$old`"" "install-old"
+Check "0.1.0 installed" ((Installed).DisplayVersion -eq "0.1.0")
 Msi "/i `"$msi`"" "install"
+$version = [regex]::Match((Split-Path $msi -Leaf), '\d+\.\d+\.\d+').Value
+Check "updated to $version, listed once" (@(Installed).Count -eq 1 -and (Installed).DisplayVersion -eq $version)
+Check "the program says $version" ((Get-Item "$folder\Sensor-Plus.exe").VersionInfo.ProductVersion -eq $version)
 Check "program and shortcut in place" ((Test-Path "$folder\Sensor-Plus.exe") -and (Test-Path $link) -and (Test-Path "$folder\licenses"))
 Try-Program "$folder\Sensor-Plus.exe" "installed"
 Msi "/i `"$msi`"" "install-again"
