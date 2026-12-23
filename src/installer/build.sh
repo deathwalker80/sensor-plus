@@ -27,4 +27,8 @@ cp src/installer/dialog.bmp out/installer/ext/ui/bitmaps/dlgbmp.bmp
 cp src/installer/SensorPlus.wxs out/installer/
 cd out/installer
 wixl -a x64 --extdir ext --ext ui -I . -D Version="$version" -o "../Sensor-Plus-$version.msi" SensorPlus.wxs
+# wixl leaves the version of the program out of the table: Windows would then keep the older file as if it were newer, and remove it
+# together with the old version
+msibuild "../Sensor-Plus-$version.msi" -q "UPDATE \`File\` SET \`Version\` = '$version.0', \`Language\` = '0' WHERE \`File\` = 'Exe'"
+msiinfo export "../Sensor-Plus-$version.msi" File | grep -P "^Exe\t.*\t$version\.0\t0\t" > /dev/null
 echo "out/Sensor-Plus-$version.msi"

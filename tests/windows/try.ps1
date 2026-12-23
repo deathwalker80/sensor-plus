@@ -75,6 +75,7 @@ Check "the program says $version" ((Get-Item "$folder\Sensor-Plus.exe").VersionI
 Check "program and shortcut in place" ((Test-Path "$folder\Sensor-Plus.exe") -and (Test-Path $link) -and (Test-Path "$folder\licenses"))
 Try-Program "$folder\Sensor-Plus.exe" "installed"
 Msi "/i `"$msi`"" "install-again"
+Check "the program is still in place" (Test-Path "$folder\Sensor-Plus.exe")
 Check "listed once" (@(Installed).Count -eq 1)
 schtasks.exe /create /tn "Sensor Plus" /sc once /st 23:59 /tr "notepad.exe" /f | Out-Null
 Msi "/x `"$msi`"" "remove"
