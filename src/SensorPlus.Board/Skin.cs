@@ -31,7 +31,7 @@ public static class Skin
         {
             files["@Resources/" + f] = Ink.Resource(f);
         }
-        foreach (string f in new[] { "piece.lua", "rotor.lua" })
+        foreach (string f in new[] { "piece.lua", "rotor.lua", "music.lua" })
         {
             files["@Resources/Scripts/" + f] = Unicode(Encoding.UTF8.GetString(Ink.Resource("Scripts/" + f)));
         }
@@ -104,7 +104,7 @@ public static class Skin
         bool music = s.Has<Spectrum>();
         bool script = s.Feeds.Count > 0 || s.Clock;
         // milliseconds between two updates, and how many of them make a second
-        int update = music ? 33 : turning ? 50 : s.Clock ? 500 : script ? 100 : s.Has<VolumeBar>() ? 100 : s.Has<Graph>() ? 1000 : -1;
+        int update = music ? 40 : turning ? 66 : script ? 200 : s.Has<VolumeBar>() ? 200 : s.Has<Graph>() ? 1000 : -1;
         int second = update <= 0 ? 1 : Math.Max(1, 1000 / update);
         var b = new StringBuilder();
         void Section(string name, params string[] lines)
@@ -120,13 +120,14 @@ public static class Skin
         const string still = "UpdateDivider=-1";
         const string live = "MeterStyle=Live";
 
-        Section("Rainmeter", ["Update=" + update, "AccurateText=1", "SkinWidth=" + s.PixelWidth, "SkinHeight=" + s.PixelHeight,
+        // the group lets the program calm every piece with one word, while a game runs
+        Section("Rainmeter", ["Update=" + update, "Group=SensorPlus", "AccurateText=1", "SkinWidth=" + s.PixelWidth, "SkinHeight=" + s.PixelHeight,
             .. script ? new[] { "OnRefreshAction=[!UpdateMeter *][!Redraw]" } : []]);
         Section("Metadata", "Name=Sensor Plus", "Information=" + piece.Kind + ": made by the editor of Sensor Plus, which writes this file again at every change",
             "Author=DeathWalkeR", "License=MIT");
         if (script)
         {
-            List<string> variables = ["; Written by the script"];
+            List<string> variables = ["Calm=0", "; Written by the script"];
             foreach (Feed f in s.Feeds)
             {
                 variables.AddRange([$"{f.Name}P=0", $"{f.Name}T=--", $"{f.Name}V=--", $"{f.Name}C={N(s.Palette.Main)}", $"{f.Name}N={N(s.Palette.Main)}"]);
@@ -140,6 +141,10 @@ public static class Skin
                 variables.AddRange(["time=", "date="]);
             }
             Section("Variables", [.. variables]);
+        }
+        else
+        {
+            Section("Variables", "Calm=0");
         }
         void Plugin(string name, string? id, string value, params string[] more) =>
             Section(name, ["Measure=Plugin", "Plugin=SensorPlus", "Sensor=" + (id ?? "-"), "Value=" + value, divider, .. more]);
@@ -174,7 +179,9 @@ public static class Skin
         if (script)
         {
             Palette p = s.Palette;
-            List<string> lines = ["Measure=Script", @"ScriptFile=#@#Scripts\piece.lua", "Main=" + N(p.Main), "Pale=" + N(p.Pale), "Warm=" + N(p.Warm), "Hot=" + N(p.Hot),
+            // the numbers move five times a second, also in a piece whose fan moves more often
+            int every = Math.Max(1, (int)Math.Round(200.0 / update));
+            List<string> lines = ["Measure=Script", "UpdateDivider=" + every, @"ScriptFile=#@#Scripts\piece.lua", "Period=" + every * update, "Main=" + N(p.Main), "Pale=" + N(p.Pale), "Warm=" + N(p.Warm), "Hot=" + N(p.Hot),
                 "Free=" + s.Free, "Closed=" + s.Closed, "Alarm=" + s.Alarm];
             // a unit begins with a space, which Rainmeter would take away
             lines.AddRange(s.Feeds.Select((f, i) => $"Feed{i + 1}={f.Name}|{f.Source.ToString().ToLowerInvariant()}|{N(f.Min)}|{N(f.Max)}|{f.Tone.ToString().ToLowerInvariant()}|{f.Decimals}|{f.Unit.Replace(' ', '_')}"));
@@ -289,15 +296,17 @@ public static class Skin
                 case Rotor r:
                 {
                     string file = store(r.Name, r.Size, r.Size, r.Draw);
-                    Section(r.Name + "Turn", "Measure=Script", @"ScriptFile=#@#Scripts\rotor.lua", "Speed=M" + r.Feed, "Blades=" + r.Blades, "MinValue=0", "MaxValue=1");
+                    Section(r.Name + "Turn", "Measure=Script", @"ScriptFile=#@#Scripts\rotor.lua", "Speed=M" + r.Feed, "Meter=" + r.Name, "Blades=" + r.Blades, "MinValue=0", "MaxValue=1");
                     int half = Px(r.Size / 2);
                     Section(r.Name, "Meter=Rotator", "ImageName=#CURRENTPATH#" + file, $"MeasureName={r.Name}Turn", "X=" + Px(r.X - r.Size / 2), "Y=" + Px(r.Y - r.Size / 2),
-                        "W=" + Px(r.Size), "H=" + Px(r.Size), "OffsetX=" + half, "OffsetY=" + half, "AntiAlias=1");
+                        "W=" + Px(r.Size), "H=" + Px(r.Size), "OffsetX=" + half, "OffsetY=" + half, "AntiAlias=1", still);
                     break;
                 }
                 case Spectrum m:
                 {
-                    Section("Audio", "Measure=Plugin", "Plugin=AudioLevel", "Port=Output", "FFTSize=2048", "FFTOverlap=1024", "FFTAttack=0", "FFTDecay=180", "FreqMin=60", "FreqMax=16000",
+                    // measured and drawn again by the script, and only while something plays
+                    Section("Music", "Measure=Script", @"ScriptFile=#@#Scripts\music.lua", "Bars=" + Spectrum.Bars);
+                    Section("Audio", "Measure=Plugin", "Plugin=AudioLevel", still, "Group=Audio", "Port=Output", "FFTSize=2048", "FFTOverlap=1024", "FFTAttack=0", "FFTDecay=180", "FreqMin=60", "FreqMax=16000",
                         "Sensitivity=32", "Bands=" + (Spectrum.Bars + 1));
                     float step = m.Place.Width / Spectrum.Bars;
                     for (int i = 0; i < Spectrum.Bars; i++)
@@ -305,8 +314,8 @@ public static class Skin
                         string c = N(Palette.Mix(m.From, m.To, i / (double)Spectrum.Bars));
                         int x = Px(m.Place.Left + i * step);
                         int w = Math.Max(1, Px(step * .6f));
-                        Section("Band" + (i + 1), "Measure=Plugin", "Plugin=AudioLevel", "Parent=Audio", "Type=Band", "BandIdx=" + (i + 1));
-                        Section("Bar" + (i + 1), "Meter=Bar", "MeasureName=Band" + (i + 1), "X=" + x, "Y=" + Px(m.Place.Top), "W=" + w, "H=" + Px(m.Place.Height), "BarOrientation=Vertical", $"BarColor={c},191");
+                        Section("Band" + (i + 1), "Measure=Plugin", "Plugin=AudioLevel", "Parent=Audio", "Type=Band", "BandIdx=" + (i + 1), still, "Group=Audio");
+                        Section("Bar" + (i + 1), "Meter=Bar", "MeasureName=Band" + (i + 1), "X=" + x, "Y=" + Px(m.Place.Top), "W=" + w, "H=" + Px(m.Place.Height), "BarOrientation=Vertical", $"BarColor={c},191", still, "Group=Bars");
                         Section("Foot" + (i + 1), "Meter=Image", "X=" + x, "Y=" + Px(m.Place.Bottom - 2), "W=" + w, "H=" + Math.Max(1, Px(2)), $"SolidColor={c},150", still);
                     }
                     break;
@@ -315,17 +324,17 @@ public static class Skin
                 {
                     string[] wheel = ["MouseScrollUpAction=[!CommandMeasure Level \"ChangeVolume 2\"]", "MouseScrollDownAction=[!CommandMeasure Level \"ChangeVolume -2\"]"];
                     string[] bar = ["X=" + Px(v.Place.Left), "Y=" + Px(v.Place.Top), "W=" + Px(v.Place.Width), "H=" + Px(v.Place.Height)];
-                    Section("Level", "Measure=Plugin", "Plugin=Win7AudioPlugin", "MinValue=0", "MaxValue=100", "UpdateDivider=2");
-                    Section("LevelNumber", "Measure=Calc", "Formula=Level", "UpdateDivider=2", "IfCondition=LevelNumber < 0", $"IfTrueAction=[!SetOption LevelText Text \"{v.Muted}\"]",
+                    Section("Level", "Measure=Plugin", "Plugin=Win7AudioPlugin", "MinValue=0", "MaxValue=100");
+                    Section("LevelNumber", "Measure=Calc", "Formula=Level", "OnChangeAction=[!UpdateMeterGroup Level][!Redraw]", "IfCondition=LevelNumber < 0", $"IfTrueAction=[!SetOption LevelText Text \"{v.Muted}\"]",
                         "IfFalseAction=[!SetOption LevelText Text \"%1%\"]");
                     Section(v.Name + "Track", ["Meter=Image", .. bar, "SolidColor=" + N(s.Palette.Off.WithAlpha(50)), still]);
-                    Section(v.Name + "Bar", ["Meter=Bar", "MeasureName=Level", .. bar, "BarOrientation=Horizontal", "BarColor=" + N(Palette.Mix(s.Palette.Main, s.Palette.Pale, .4)), "UpdateDivider=2"]);
+                    Section(v.Name + "Bar", ["Meter=Bar", "MeasureName=Level", .. bar, "BarOrientation=Horizontal", "BarColor=" + N(Palette.Mix(s.Palette.Main, s.Palette.Pale, .4)), still, "Group=Level"]);
                     Section(v.Name + "Mute", ["Meter=Image", "X=0", "Y=0", "W=" + Px(v.Place.Left - 4), "H=" + s.PixelHeight, "SolidColor=0,0,0,1", still,
                         "LeftMouseUpAction=[!CommandMeasure Level \"ToggleMute\"]", .. wheel]);
                     Section(v.Name + "Area", ["Meter=Image", "X=" + Px(v.Place.Left), "Y=0", "W=" + Px(v.Place.Width), "H=" + s.PixelHeight, "SolidColor=0,0,0,1", still,
                         "LeftMouseUpAction=[!CommandMeasure Level \"SetVolume $MouseX:%$\"]", .. wheel]);
                     Section("LevelText", "Meter=String", "MeasureName=LevelNumber", "X=" + s.PixelWidth, "Y=" + (int)Math.Round((19 - Ascent * 13.5) * k), "FontFace=Inter", "FontWeight=600",
-                        "FontSize=" + N(13.5 * k * .75), "FontColor=255,255,255", "StringAlign=Right", "AntiAlias=1", "NumOfDecimals=0", "Text=%1%", "UpdateDivider=2");
+                        "FontSize=" + N(13.5 * k * .75), "FontColor=255,255,255", "StringAlign=Right", "AntiAlias=1", "NumOfDecimals=0", "Text=%1%", still, "Group=Level");
                     break;
                 }
             }

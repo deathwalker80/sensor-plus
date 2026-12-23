@@ -3,6 +3,7 @@ local GB = 1024 * 1024 * 1024
 local WHITE = {255, 255, 255}
 local main, pale, warm, hotc
 local feeds, watch, hottest, last, words = {}, {}, {}, {}, {}
+local calm, asked, period = 0, 0, 200
 local clock, days, months, host, changed, titled = false, {}, {}, '', false, false
 
 local function split(s, by)
@@ -37,6 +38,7 @@ end
 function Initialize()
   local o = function(n) return SELF:GetOption(n) end
   local colour = function(n) local t = split(o(n), ','); return {tonumber(t[1]), tonumber(t[2]), tonumber(t[3])} end
+  period = SELF:GetNumberOption('Period', 200)
   main, pale, warm, hotc = colour('Main'), colour('Pale'), colour('Warm'), colour('Hot')
   words = {free = o('Free'), closed = o('Closed'), alarm = o('Alarm')}
   -- name|source|min|max|tone|decimals|unit
@@ -81,8 +83,9 @@ local function follow(f)
   local v, part, text = f.value:GetValue(), 0, nil
   local there = not f.there or f.there:GetStringValue() ~= ''
   local a = f.now
-  local near = (f.source == 'ram' or f.source == 'share' or f.source == 'drive') and GB / 100 or (f.max - f.min) / 800
-  if not a or math.abs(v - a) < near then a = v else a = a + (v - a) * .14 end
+  -- a change too small to be seen is not worth an animation: every step draws the whole piece again
+  local near = (f.source == 'ram' or f.source == 'share' or f.source == 'drive') and GB / 20 or (f.max - f.min) / 200
+  if not a or calm > 0 or math.abs(v - a) < near then a = v else a = a + (v - a) * .5 end
   f.now = a
   local number
   if f.source == 'sensor' then
@@ -117,7 +120,7 @@ local function follow(f)
     c = mix(hotc, pale, .25 + .25 * math.sin(os.clock() * 6))
   end
   f.part, f.there_now = part, there
-  set(f.name .. 'P', string.format('%.4f', part))
+  set(f.name .. 'P', string.format('%.3f', part))
   set(f.name .. 'T', there and text or '--')
   set(f.name .. 'V', there and number or '--')
   set(f.name .. 'C', rgb(c))
@@ -125,6 +128,17 @@ local function follow(f)
 end
 
 function Update()
+  -- the program writes Calm while a game runs: seconds between two looks, and no animation in between
+  calm = tonumber(SKIN:GetVariable('Calm')) or 0
+  if calm > 0 then
+    if asked > 0 then
+      asked = asked - 1
+      return 0
+    end
+    asked = math.floor(calm * 1000 / period) - 1
+  else
+    asked = 0
+  end
   changed = false
   for _, f in ipairs(feeds) do follow(f) end
   if titled then

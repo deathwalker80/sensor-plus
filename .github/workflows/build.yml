@@ -61,6 +61,9 @@ jobs:
       - name: The same tests, on Windows
         shell: pwsh
         run: ./tests-exe/SensorPlus.Tests.exe
+      - name: What it takes from the processor, and what it does while a game runs
+        shell: powershell
+        run: ./tests/windows/weight.ps1 -Packages packages -Tests tests-exe -Shots shots
       - name: The panel without Rainmeter, then Rainmeter installed and configured from the program
         shell: powershell
         run: ./tests/windows/panel.ps1 -Packages packages -Shots shots

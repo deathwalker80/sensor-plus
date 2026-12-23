@@ -62,10 +62,10 @@ public sealed class SharedBlock : IDisposable
         }
     }
 
-    public void Write(byte[] data)
+    public void Write(byte[] data, int length = int.MaxValue)
     {
         ObjectDisposedException.ThrowIf(_view == IntPtr.Zero, this);
-        int n = Math.Min(data.Length, _size);
+        int n = Math.Min(Math.Min(data.Length, length), _size);
         if (_sequenceAt < 0)
         {
             Marshal.Copy(data, 0, _view, n);

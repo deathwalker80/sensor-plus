@@ -24,7 +24,10 @@ internal sealed class BoardPanel : IDisposable
     private PanelWindow? _window;
     private Board? _board;
     private IReadOnlyList<SensorState> _all = [];
-    private string _signature = "";
+    private int _signature;
+    private string _made = "";
+    private Motion _motion;
+    private bool _calm;
 
     public BoardPanel(MainWindow main)
     {
@@ -40,8 +43,19 @@ internal sealed class BoardPanel : IDisposable
     public void Show(Board board)
     {
         _board = board.Copy();
-        _signature = "";
+        _made = _board.Write();
+        _signature = 0;
         Place();
+    }
+
+    /// <summary>How the pieces move; calm while a game runs: they change only with the readings.</summary>
+    public void Move(Motion motion, bool calm)
+    {
+        (_motion, _calm) = (motion, calm);
+        if (_window != null)
+        {
+            Place();
+        }
     }
 
     public void Hide()
@@ -74,7 +88,19 @@ internal sealed class BoardPanel : IDisposable
             Close();
             return;
         }
-        string signature = b.Write() + L.English + string.Join('\n', _all.Where(x => x.Value.HasValue).Select(x => x.Raw.Id + x.Name));
+        // the board itself changes only through Show, or when its monitor does
+        var mark = new HashCode();
+        mark.Add((b.Left, b.Top, b.Width, b.Height, L.English));
+        mark.Add(_made);
+        foreach (SensorState x in _all)
+        {
+            if (x.Value.HasValue)
+            {
+                mark.Add(x.Raw.Id);
+                mark.Add(x.Name);
+            }
+        }
+        int signature = mark.ToHashCode();
         if (signature != _signature)
         {
             _signature = signature;
@@ -89,7 +115,7 @@ internal sealed class BoardPanel : IDisposable
         {
             _window = new PanelWindow(_painter);
         }
-        _window.Put(b, _scenes);
+        _window.Put(b, _scenes, _calm ? Motion.Still : _motion);
     }
 
     private void Close()
@@ -105,7 +131,12 @@ internal sealed class BoardPanel : IDisposable
 internal sealed class PanelWindow : Window
 {
     private readonly PanelView _view;
-    private readonly DispatcherTimer _timer = new();
+    private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private readonly Painter _painter;
+    private Motion _motion;
+    private double _last;
+    private bool _volume;
     private PixelRect _place;
     private bool _onTop;
     private bool _gone;
@@ -113,6 +144,7 @@ internal sealed class PanelWindow : Window
 
     public PanelWindow(Painter painter)
     {
+        _painter = painter;
         _view = new PanelView(painter);
         Title = "Sensor Plus - Panel";
         SystemDecorations = SystemDecorations.None;
@@ -123,11 +155,7 @@ internal sealed class PanelWindow : Window
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Content = _view;
-        _timer.Tick += (_, _) =>
-        {
-            Through();
-            _view.InvalidateVisual();
-        };
+        _timer.Tick += (_, _) => Turn();
         Closed += (_, _) =>
         {
             _gone = true;
@@ -142,7 +170,7 @@ internal sealed class PanelWindow : Window
 
     public bool Alive => !_gone && (!OperatingSystem.IsWindows() || !IsVisible || IsWindow(Handle));
 
-    public void Put(Board b, Scenery scenes)
+    public void Put(Board b, Scenery scenes, Motion motion)
     {
         // no more than the room the pieces take: the rest of the desktop is left alone. A dark one is the whole area
         PixelRect all = new(0, 0, b.Width, b.Height);
@@ -152,15 +180,13 @@ internal sealed class PanelWindow : Window
         var place = new PixelRect(b.Left + box.X, b.Top + box.Y, Math.Max(1, box.Width), Math.Max(1, box.Height));
         bool moved = place != _place;
         _place = place;
-        bool lively = b.Pieces.Any(p => p.Kind is PieceKind.Fan or PieceKind.Music);
-        _timer.Interval = TimeSpan.FromMilliseconds(lively ? 40 : 100);
+        (_motion, _volume) = (motion, b.Pieces.Any(p => p.Kind == PieceKind.Volume));
         if (!IsVisible)
         {
             Position = place.Position;
             Show();
             Measure();
             Attach(b.OnTop);
-            _timer.Start();
         }
         else if (moved)
         {
@@ -170,12 +196,38 @@ internal sealed class PanelWindow : Window
         {
             Attach(b.OnTop);
         }
+        _view.Awake();
+        Turn();
+    }
+
+    /// <summary>Looks at the pieces whose time has come, and sleeps until the next one: with nothing that moves, until the next reading.</summary>
+    private void Turn()
+    {
+        _timer.Stop();
+        if (_gone)
+        {
+            return;
+        }
+        if (_volume || _through == null)
+        {
+            Through();
+        }
+        double now = _clock.Elapsed.TotalSeconds;
+        _painter.Step(now - _last);
+        _last = now;
+        double next = _view.Turn(now, _motion);
+        if (double.IsFinite(next))
+        {
+            _timer.Interval = TimeSpan.FromSeconds(Math.Max(.01, next - _clock.Elapsed.TotalSeconds));
+            _timer.Start();
+        }
     }
 
     private void Measure()
     {
         Position = _place.Position;
         double k = RenderScaling;
+        _view.Arrange(k);
         (Width, Height) = (_place.Width / k, _place.Height / k);
         if (OperatingSystem.IsWindows() && Handle != 0)
         {
@@ -250,49 +302,106 @@ internal sealed class PanelWindow : Window
     private static extern bool GetCursorPos(out Mouse at);
 }
 
-internal sealed class PanelView(Painter painter) : Control
+/// <summary>One piece on the panel. Its picture is painted again only when it has something else to show.</summary>
+internal sealed class PieceView : Control
+{
+    private readonly Painter _painter;
+    private readonly WriteableBitmap _frame;
+
+    public Scene Scene { get; }
+    public double Due { get; set; }
+
+    public PieceView(Painter painter, Scene scene)
+    {
+        (_painter, Scene) = (painter, scene);
+        _frame = new WriteableBitmap(new PixelSize(Math.Max(1, scene.PixelWidth), Math.Max(1, scene.PixelHeight)), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.None);
+    }
+
+    public void Turn(double now, Motion motion)
+    {
+        if (_painter.Look(Scene, motion))
+        {
+            using (ILockedFramebuffer f = _frame.Lock())
+            {
+                using SKSurface surface = SKSurface.Create(new SKImageInfo(f.Size.Width, f.Size.Height, SKColorType.Bgra8888, SKAlphaType.Premul), f.Address, f.RowBytes);
+                surface.Canvas.Clear(SKColors.Transparent);
+                _painter.Paint(surface.Canvas, Scene);
+                surface.Canvas.Flush();
+            }
+            InvalidateVisual();
+        }
+        Due = now + (_painter.Next(Scene, motion) ?? double.PositiveInfinity);
+    }
+
+    public override void Render(DrawingContext g) => g.DrawImage(_frame, new Rect(Bounds.Size));
+
+    public void Release() => _frame.Dispose();
+}
+
+internal sealed class PanelView(Painter painter) : Canvas
 {
     private Board _board = new();
     private Scenery _scenes = new();
     private PixelPoint _from;
-    private WriteableBitmap? _frame;
-    private DateTime _drawn = DateTime.UtcNow;
+    private double _density = 1;
 
     public void Set(Board board, Scenery scenes, PixelPoint from)
     {
         (_board, _scenes, _from) = (board, scenes, from);
-        InvalidateVisual();
+        Background = board.Dark ? new SolidColorBrush(Color.FromRgb(5, 8, 14)) : null;
+        List<Scene> wanted = board.Pieces.OrderBy(Core.Dashboard.Order).Select(p => scenes[p.Slot]).ToList();
+        if (!wanted.SequenceEqual(Children.OfType<PieceView>().Select(v => v.Scene)))
+        {
+            Dictionary<Scene, PieceView> old = Children.OfType<PieceView>().ToDictionary(v => v.Scene);
+            Children.Clear();
+            foreach (Scene s in wanted)
+            {
+                Children.Add(old.Remove(s, out PieceView? v) ? v : new PieceView(painter, s));
+            }
+            foreach (PieceView gone in old.Values)
+            {
+                // the compositor may still be showing it
+                Dispatcher.UIThread.Post(gone.Release, DispatcherPriority.Background);
+            }
+        }
+        Arrange(_density);
     }
 
-    public override void Render(DrawingContext g)
+    /// <summary>One point of a picture on one point of the monitor, whatever its scale.</summary>
+    public void Arrange(double density)
     {
-        double density = VisualRoot?.RenderScaling ?? 1;
-        var size = new PixelSize(Math.Max(1, (int)Math.Round(Bounds.Width * density)), Math.Max(1, (int)Math.Round(Bounds.Height * density)));
-        if (_frame == null || _frame.PixelSize != size)
+        _density = density;
+        foreach ((Piece p, PieceView v) in _board.Pieces.OrderBy(Core.Dashboard.Order).Zip(Children.OfType<PieceView>()))
         {
-            _frame?.Dispose();
-            _frame = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            (v.Width, v.Height) = (v.Scene.PixelWidth / density, v.Scene.PixelHeight / density);
+            SetLeft(v, (p.X - _from.X) / density);
+            SetTop(v, (p.Y - _from.Y) / density);
         }
-        DateTime now = DateTime.UtcNow;
-        double seconds = Math.Min(.2, (now - _drawn).TotalSeconds);
-        _drawn = now;
-        painter.Step(seconds);
-        using (ILockedFramebuffer f = _frame.Lock())
+    }
+
+    public void Awake()
+    {
+        foreach (PieceView v in Children.OfType<PieceView>())
         {
-            using SKSurface surface = SKSurface.Create(new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Premul), f.Address, f.RowBytes);
-            SKCanvas c = surface.Canvas;
-            c.Clear(_board.Dark ? new SKColor(5, 8, 14) : SKColors.Transparent);
-            c.Translate(-_from.X, -_from.Y);
-            foreach (Piece p in _board.Pieces.OrderBy(Core.Dashboard.Order))
+            v.Due = 0;
+        }
+    }
+
+    /// <summary>When the next look is due.</summary>
+    public double Turn(double now, Motion motion)
+    {
+        double next = double.PositiveInfinity;
+        foreach (Control c in Children)
+        {
+            var v = (PieceView)c;
+            if (v.Due <= now + .004)
             {
-                c.Save();
-                c.Translate(p.X, p.Y);
-                painter.Draw(c, _scenes[p.Slot], seconds);
-                c.Restore();
+                v.Turn(now, motion);
             }
-            c.Flush();
+            next = Math.Min(next, v.Due);
         }
-        g.DrawImage(_frame, new Rect(Bounds.Size));
+        return next;
     }
 
     /// <summary>The volume piece under a point of the window, and how far along its bar.</summary>
@@ -315,9 +424,8 @@ internal sealed class PanelView(Painter painter) : Control
 
     private (Piece, double Part)? At(PointerEventArgs e)
     {
-        double density = VisualRoot?.RenderScaling ?? 1;
         Point p = e.GetPosition(this);
-        return Volume(p.X * density, p.Y * density);
+        return Volume(p.X * _density, p.Y * _density);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

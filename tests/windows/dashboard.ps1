@@ -48,6 +48,19 @@ Say "ready" | Out-Null
 if ((Say "open") -ne "True") { throw "Rainmeter does not answer" }
 Start-Sleep 12
 Shot "dashboard"
+function Weigh($what) {
+    $r = Get-Process Rainmeter; $t = $r.TotalProcessorTime; $w = [System.Diagnostics.Stopwatch]::StartNew()
+    Start-Sleep 20
+    $r.Refresh()
+    Write-Host ("weight Rainmeter, {0}: {1:N1}% of one core" -f $what, (($r.TotalProcessorTime - $t).TotalSeconds / $w.Elapsed.TotalSeconds * 100))
+}
+Weigh "dashboard"
+if ((Say "calm") -ne "True") { throw "calm not taken" }
+Start-Sleep 2
+Weigh "while a game runs"
+Shot "dashboard-calm"
+if ((Say "awake") -ne "True") { throw "awake not taken" }
+Start-Sleep 3
 # every step is done by the program on the Rainmeter that is open, and must be found in its settings
 foreach ($step in "alarm", "move", "theme", "gauges", "minimal") {
     $w = [System.Diagnostics.Stopwatch]::StartNew()

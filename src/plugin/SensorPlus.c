@@ -59,6 +59,7 @@ typedef struct
     WCHAR hardware[NAME_CHARS];
     enum Wanted wanted;
     WCHAR text[NAME_CHARS];
+    uint32_t place; /* where the sensor was the last time: it is nearly always still there */
 } Measure;
 
 typedef LPCWSTR(__stdcall* ReadStringFn)(void* rm, LPCWSTR option, LPCWSTR def, BOOL replace);
@@ -128,7 +129,7 @@ static BOOL Matches(const Measure* m, const Entry* e)
 }
 
 /* TRUE with a whole entry in *out; FALSE if Sensor Plus is closed, stopped, or has no such sensor. */
-static BOOL Find(const Measure* m, Entry* out)
+static BOOL Find(Measure* m, Entry* out)
 {
     BOOL found = FALSE;
     int attempt;
@@ -147,6 +148,9 @@ static BOOL Find(const Measure* m, Entry* out)
             uint32_t before = head->sequence;
             uint32_t i;
             uint32_t n;
+            uint32_t k;
+            const uint32_t place = m->place;
+            BOOL known;
             int64_t written;
             found = FALSE;
             if (before & 1u)
@@ -161,8 +165,11 @@ static BOOL Find(const Measure* m, Entry* out)
             {
                 n = 0;
             }
-            for (i = 0; i < n; i++)
+            known = m->place < n;
+            for (k = 0; k < n + (known ? 1u : 0u); k++)
             {
+                /* the known place first, then all of them from the beginning */
+                i = !known ? k : k == 0 ? place : k - 1;
                 CopyMemory(out, view + sizeof(Header) + (SIZE_T)i * sizeof(Entry), sizeof(Entry));
                 out->id[ID_CHARS - 1] = 0;
                 out->name[NAME_CHARS - 1] = 0;
@@ -171,6 +178,7 @@ static BOOL Find(const Measure* m, Entry* out)
                 if (Matches(m, out))
                 {
                     found = NowUnixMs() - written < STALE_MS;
+                    m->place = i;
                     break;
                 }
             }

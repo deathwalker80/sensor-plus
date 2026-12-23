@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using SensorPlus.Boards;
 using SensorPlus.Core;
 using SensorPlus.UI;
 
@@ -44,15 +45,43 @@ public sealed class App : Application
         {
             panel.Show(board);
         }
+        var games = new Games(engine);
+        window.Games = games;
+        bool written = false;
+        void Pace()
+        {
+            // on the UI thread: a game began or ended, or the settings about it changed
+            (Motion motion, bool still, int seconds, bool fans) = engine.Ask(s => (s.Motion, s.GameStill, s.GameSeconds, s.FanControl));
+            bool playing = games.Running != null;
+            panel.Move(motion, playing && still);
+            Weight.Humble(playing && !fans);
+            Task.Run(() => RainmeterLink.Send($"!SetVariableGroup Calm {(playing && still ? seconds : 0)} SensorPlus"));
+        }
+        window.Paced = () =>
+        {
+            games.Follow();
+            Pace();
+        };
+        games.Changed += _ => Dispatcher.UIThread.Post(Pace);
         engine.Updated += s => Dispatcher.UIThread.Post(() =>
         {
             window.Display(s);
             tray.Display(s);
             panel.Values(s.Sensors);
+            if (!written && s.DriverReady && s.Sensors.Count > 0)
+            {
+                written = true;
+                Pieces.Renew(engine, s.Sensors);
+            }
         });
         desktop.ShutdownRequested += (_, _) => window.AllowClose = true;
         desktop.Exit += (_, _) =>
         {
+            games.Dispose();
+            if (games.Running != null)
+            {
+                RainmeterLink.Send("!SetVariableGroup Calm 0 SensorPlus");
+            }
             panel.Dispose();
             tray.Dispose();
             engine.Dispose();
@@ -69,6 +98,7 @@ public sealed class App : Application
         listener.Start();
         engine.Start();
         updater.Start();
+        window.Paced();
         Task.Run(WindowsTools.FollowProgram);
         if (!Program.StartHidden && !settings.StartHidden)
         {

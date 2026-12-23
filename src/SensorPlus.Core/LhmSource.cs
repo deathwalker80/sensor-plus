@@ -9,12 +9,25 @@ namespace SensorPlus.Core;
 /// <summary>Reads the hardware through LibreHardwareMonitor (MPL-2.0). No control is ever set from here: see FanGuard.</summary>
 public sealed class LhmSource(bool ramModules) : ISensorSource
 {
-    /// <summary>The state of a disk changes slowly, and asking it often can keep it awake.</summary>
-    private static readonly TimeSpan DiskPause = TimeSpan.FromSeconds(20);
+    /// <summary>One piece of hardware of the PC, with what is known of its sensors so that a reading only looks at the values.</summary>
+    private sealed class Part
+    {
+        public required IHardware Hardware;
+        public required HardwareClass Class;
+        public string? DiskId;
+        public string? Drive;
+        public bool Module;
+        public volatile bool Changed = true;
+        public readonly List<ISensor> Sensors = [];
+        public readonly List<Reading> Readings = [];
+        public DiskState? State;
+        public long Asked;
+        public double Cost;
+        public double Pause;
+    }
 
     private Computer? _computer;
-    private DateTime _disksRead;
-    private bool _disksNow;
+    private List<Part> _parts = [];
 
     public bool DriverReady { get; private set; }
 
@@ -45,11 +58,13 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
             IsNetworkEnabled = false,
             IsPsuEnabled = false,
         };
-        _disksRead = default;
+        _parts = [];
         _computer.Open();
     }
 
-    public IReadOnlyList<Reading> Read()
+    public IReadOnlyList<PartCost> Costs => _parts.Select(p => new PartCost(p.Hardware.Name, p.Cost, p.Pause)).ToList();
+
+    public IReadOnlyList<Reading> Read(double pause, bool fans)
     {
         if (_computer != null && !DriverReady && DriverAnswers())
         {
@@ -61,27 +76,131 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         {
             return [];
         }
-        DateTime now = DateTime.UtcNow;
-        _disksNow = now - _disksRead >= DiskPause || now < _disksRead;
-        if (_disksNow)
+        Follow(computer.Hardware);
+        foreach (Part p in Due(pause, fans))
         {
-            _disksRead = now;
+            Ask(p);
         }
-        var list = new List<Reading>();
-        var disks = new List<DiskState>();
+        var list = new List<Reading>(_parts.Sum(p => p.Readings.Count));
+        foreach (Part p in _parts)
+        {
+            list.AddRange(p.Readings);
+        }
+        Disks = _parts.Select(p => p.State).OfType<DiskState>().ToList();
+        return list;
+    }
+
+    /// <summary>Hardware can come and go: a USB disk.</summary>
+    private void Follow(IList<IHardware> now)
+    {
+        if (now.Count == _parts.Count && now.All(h => _parts.Any(p => ReferenceEquals(p.Hardware, h))))
+        {
+            return;
+        }
         var models = new Dictionary<string, int>();
-        foreach (IHardware h in computer.Hardware.OrderBy(h => ClassOf(h.HardwareType)))
+        var parts = new List<Part>();
+        foreach (IHardware h in now.OrderBy(h => ClassOf(h.HardwareType)))
         {
             string? diskId = DiskId(h, models);
-            string? drive = h is StorageDevice d ? Letters(d) : null;
-            Collect(h, h, diskId, drive, list);
-            if (diskId != null)
+            Part? p = _parts.FirstOrDefault(p => ReferenceEquals(p.Hardware, h));
+            if (p == null)
             {
-                disks.Add(State(diskId, h, drive));
+                p = new Part { Hardware = h, Class = ClassOf(h.HardwareType), Module = h.Identifier.ToString().StartsWith("/memory/dimm", StringComparison.Ordinal) };
+                Listen(h, p);
+            }
+            if (p.DiskId != diskId)
+            {
+                (p.DiskId, p.Changed) = (diskId, true);
+            }
+            parts.Add(p);
+        }
+        _parts = parts;
+    }
+
+    private static void Listen(IHardware h, Part p)
+    {
+        h.SensorAdded += _ => p.Changed = true;
+        h.SensorRemoved += _ => p.Changed = true;
+        foreach (IHardware sub in h.SubHardware)
+        {
+            Listen(sub, p);
+        }
+    }
+
+    /// <summary>The parts whose turn it is. Disks one after the other, not all in the same moment.</summary>
+    private List<Part> Due(double pause, bool fans)
+    {
+        long now = Environment.TickCount64;
+        var due = new List<Part>();
+        var disks = new List<Part>();
+        foreach (Part p in _parts)
+        {
+            p.Pause = Cadence.Pause(p.Class, p.Module, p.Cost, pause, fans);
+            // half a reading early is on time: otherwise it would wait for the next one
+            if (p.Asked == 0 || (now - p.Asked) / 1000.0 >= p.Pause - pause / 2)
+            {
+                (p.Class == HardwareClass.Storage && p.Asked != 0 ? disks : due).Add(p);
             }
         }
-        Disks = disks;
-        return list;
+        int all = _parts.Count(p => p.Class == HardwareClass.Storage);
+        due.AddRange(disks.OrderBy(p => p.Asked).Take(Math.Max(1, (int)Math.Ceiling(all * pause / Cadence.Pause(HardwareClass.Storage, false, 0, pause, fans)))));
+        return due;
+    }
+
+    private void Ask(Part p)
+    {
+        long begun = System.Diagnostics.Stopwatch.GetTimestamp();
+        Update(p.Hardware);
+        double cost = System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalMilliseconds;
+        // the first time a part does more than the usual work
+        p.Cost = p.Asked == 0 ? Math.Min(cost, 20) : p.Cost * .7 + cost * .3;
+        p.Asked = Environment.TickCount64;
+        if (p.DiskId != null)
+        {
+            string? drive = p.Hardware is StorageDevice d ? Letters(d) : null;
+            if (drive != p.Drive)
+            {
+                (p.Drive, p.Changed) = (drive, true);
+            }
+            p.State = State(p.DiskId, p.Hardware, p.Drive);
+        }
+        if (p.Changed)
+        {
+            p.Changed = false;
+            p.Sensors.Clear();
+            p.Readings.Clear();
+            Collect(p, p.Hardware, p.DiskId);
+        }
+        for (int i = 0; i < p.Sensors.Count; i++)
+        {
+            double? value = p.Sensors[i].Value is { } v && float.IsFinite(v) ? v : null;
+            Reading r = p.Readings[i];
+            if (!Believable(p.Class, r.Kind, value))
+            {
+                value = null;
+            }
+            if (r.Value != value)
+            {
+                p.Readings[i] = r with { Value = value };
+            }
+        }
+    }
+
+    private static void Update(IHardware h)
+    {
+        try
+        {
+            h.Update();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // one part that fails must not take the others down: its sensors keep the last value they had
+            System.Diagnostics.Trace.WriteLine(h.Name + ": " + e.Message);
+        }
+        foreach (IHardware sub in h.SubHardware)
+        {
+            Update(sub);
+        }
     }
 
     /// <summary>
@@ -123,39 +242,25 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         return new DiskState(id, h.Name, drive, health, string.IsNullOrWhiteSpace(storage?.HealthStatusReason) ? null : storage.HealthStatusReason);
     }
 
-    private void Collect(IHardware h, IHardware top, string? diskId, string? drive, List<Reading> list)
+    private static void Collect(Part p, IHardware h, string? diskId)
     {
-        try
-        {
-            if (h.HardwareType != HardwareType.Storage || _disksNow)
-            {
-                h.Update();
-            }
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            // one part that fails must not take the others down: its sensors keep the last value they had
-            System.Diagnostics.Trace.WriteLine(h.Name + ": " + e.Message);
-        }
+        string own = h.Identifier.ToString();
         foreach (ISensor s in h.Sensors.OrderBy(s => s.SensorType).ThenBy(s => s.Index))
         {
+            // the library would keep the values of a whole day of each sensor in memory: here they have a file of their own
+            s.ValuesTimeWindow = TimeSpan.Zero;
             (SensorKind kind, string unit) = KindOf(s.SensorType);
-            double? value = s.Value is { } v && float.IsFinite(v) ? v : null;
-            if (!Believable(ClassOf(top.HardwareType), kind, value))
-            {
-                value = null;
-            }
             string id = s.Identifier.ToString();
-            string own = h.Identifier.ToString();
             if (diskId != null && id.StartsWith(own, StringComparison.Ordinal))
             {
                 id = diskId + id[own.Length..];
             }
-            list.Add(new Reading(id, top.Name, ClassOf(top.HardwareType), s.Name, kind, unit, value, drive));
+            p.Sensors.Add(s);
+            p.Readings.Add(new Reading(id, p.Hardware.Name, p.Class, s.Name, kind, unit, null, p.Drive));
         }
         foreach (IHardware sub in h.SubHardware)
         {
-            Collect(sub, top, null, drive, list);
+            Collect(p, sub, null);
         }
     }
 
@@ -207,5 +312,6 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
     {
         _computer?.Close();
         _computer = null;
+        _parts = [];
     }
 }

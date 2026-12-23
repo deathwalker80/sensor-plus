@@ -94,7 +94,9 @@ public sealed class SensorState
     public string Name => string.IsNullOrWhiteSpace(Config.Alias) ? DefaultName : Config.Alias!;
 
     /// <summary>The library calls the temperatures of every disk "Temperature", "Temperature #1"...: here they take the name of the disk.</summary>
-    public string DefaultName => Names.Default(Raw) + (SameName ? " (EC)" : "");
+    public string DefaultName => _name ??= Names.Default(Raw) + (SameName ? " (EC)" : "");
+
+    private string? _name;
 
     /// <summary>The motherboard has another sensor with this name, on its other chip.</summary>
     public bool SameName { get; init; }
@@ -159,7 +161,12 @@ public interface ISensorSource : IDisposable
     /// <summary>Slow: finds the hardware. Called once, off the UI thread.</summary>
     void Open();
 
-    IReadOnlyList<Reading> Read();
+    /// <param name="pause">Seconds between this reading and the next: slow parts are read less often than this.</param>
+    /// <param name="fans">The program drives the fans: the temperatures they follow are read every time.</param>
+    IReadOnlyList<Reading> Read(double pause, bool fans);
+
+    /// <summary>What reading each part costs.</summary>
+    IReadOnlyList<PartCost> Costs => [];
 
     /// <summary>State of the disks at the last reading.</summary>
     IReadOnlyList<DiskState> Disks { get; }

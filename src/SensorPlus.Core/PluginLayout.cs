@@ -27,31 +27,64 @@ public static class PluginLayout
     /// <summary>Everything but the sequence, which belongs to who writes the block.</summary>
     public static byte[] Build(IReadOnlyList<SensorState> sensors, long unixMs)
     {
-        int n = Math.Min(sensors.Count, Capacity);
-        byte[] b = new byte[HeaderSize + n * EntrySize];
-        BinaryPrimitives.WriteUInt32LittleEndian(b, Magic);
-        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(4), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(12), (uint)n);
-        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(16), EntrySize);
-        BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(24), unixMs);
-        for (int i = 0; i < n; i++)
+        var w = new Writer();
+        return w.Build(sensors, unixMs)[..w.Length];
+    }
+
+    /// <summary>Keeps its bytes from one reading to the next: names and units are written only when they change.</summary>
+    public sealed class Writer
+    {
+        private readonly List<(string Id, string Name, string Hardware, string Unit)> _texts = [];
+        private byte[] _bytes = new byte[HeaderSize];
+
+        /// <summary>How many bytes of the block are in use.</summary>
+        public int Length { get; private set; }
+
+        public byte[] Build(IReadOnlyList<SensorState> sensors, long unixMs)
         {
-            SensorState s = sensors[i];
-            int at = HeaderSize + i * EntrySize;
-            at = Text(b, at, s.Raw.Id, IdChars);
-            at = Text(b, at, s.Name, NameChars);
-            at = Text(b, at, s.Raw.Hardware, NameChars);
-            at = Text(b, at, s.Raw.Unit, UnitChars);
-            foreach (double? v in new[] { s.Value, s.Min, s.Max })
+            int n = Math.Min(sensors.Count, Capacity);
+            Length = HeaderSize + n * EntrySize;
+            if (_bytes.Length < Length)
             {
-                BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(at), v ?? 0);
-                at += 8;
+                _bytes = new byte[Length];
+                _texts.Clear();
             }
-            BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(at), (uint)s.Raw.Kind);
-            uint flags = (s.Value.HasValue ? FlagValid : 0) | (s.Alarm == AlarmState.Alarm ? FlagAlarm : 0);
-            BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(at + 4), flags);
+            Span<byte> b = _bytes;
+            BinaryPrimitives.WriteUInt32LittleEndian(b, Magic);
+            BinaryPrimitives.WriteUInt32LittleEndian(b[4..], 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(b[12..], (uint)n);
+            BinaryPrimitives.WriteUInt32LittleEndian(b[16..], EntrySize);
+            BinaryPrimitives.WriteInt64LittleEndian(b[24..], unixMs);
+            for (int i = 0; i < n; i++)
+            {
+                SensorState s = sensors[i];
+                int at = HeaderSize + i * EntrySize;
+                (string, string, string, string) texts = (s.Raw.Id, s.Name, s.Raw.Hardware, s.Raw.Unit);
+                if (i >= _texts.Count || _texts[i] != texts)
+                {
+                    b.Slice(at, EntrySize).Clear();
+                    int text = Text(_bytes, at, s.Raw.Id, IdChars);
+                    text = Text(_bytes, text, s.Name, NameChars);
+                    text = Text(_bytes, text, s.Raw.Hardware, NameChars);
+                    Text(_bytes, text, s.Raw.Unit, UnitChars);
+                    if (i < _texts.Count)
+                    {
+                        _texts[i] = texts;
+                    }
+                    else
+                    {
+                        _texts.Add(texts);
+                    }
+                }
+                at += (IdChars + NameChars * 2 + UnitChars) * 2;
+                BinaryPrimitives.WriteDoubleLittleEndian(b[at..], s.Value ?? 0);
+                BinaryPrimitives.WriteDoubleLittleEndian(b[(at + 8)..], s.Min ?? 0);
+                BinaryPrimitives.WriteDoubleLittleEndian(b[(at + 16)..], s.Max ?? 0);
+                BinaryPrimitives.WriteUInt32LittleEndian(b[(at + 24)..], (uint)s.Raw.Kind);
+                BinaryPrimitives.WriteUInt32LittleEndian(b[(at + 28)..], (s.Value.HasValue ? FlagValid : 0) | (s.Alarm == AlarmState.Alarm ? FlagAlarm : 0));
+            }
+            return _bytes;
         }
-        return b;
     }
 
     private static int Text(byte[] b, int at, string s, int chars)

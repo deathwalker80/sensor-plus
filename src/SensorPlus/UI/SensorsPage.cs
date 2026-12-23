@@ -26,10 +26,18 @@ public sealed class Row : INotifyPropertyChanged
     public string Max { get; private set; } = "";
     public IBrush Dot { get; private set; } = Look.Edge;
 
+    private SensorState? _last;
+    private AlarmState _alarm;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public void Update(SensorState s)
     {
+        if (ReferenceEquals(s, _last) && s.Alarm == _alarm)
+        {
+            return;
+        }
+        (_last, _alarm) = (s, s.Alarm);
         Value = Look.Number(s.Value, s.Raw.Kind, s.Raw.Unit);
         Min = Look.Number(s.Min, s.Raw.Kind, s.Raw.Unit);
         Max = Look.Number(s.Max, s.Raw.Kind, s.Raw.Unit);
@@ -56,7 +64,7 @@ internal sealed class SensorsPage : IPage
     private readonly Border _driver;
     private readonly Dictionary<string, (TextBlock value, TextBlock name, History line, Dial dial)> _tile = [];
     private Dictionary<string, Row> _rows = [];
-    private string _signature = "";
+    private int _signature;
     private string _tileSignature = "";
     private SensorKind? _filter = SensorKind.Temperature;
     private bool _showHidden;
@@ -237,7 +245,12 @@ internal sealed class SensorsPage : IPage
         {
             _wait.Text = L.T("Nessun sensore di questo tipo.", "No sensor of this kind.");
         }
-        string signature = string.Join('\n', shown.Select(x => x.Raw.Id + "|" + x.Name + "|" + x.Config.Hidden + "|" + x.Config.Slot + "|" + x.Config.Order));
+        var mark = new HashCode();
+        foreach (SensorState x in shown)
+        {
+            mark.Add((x.Raw.Id, x.Name, x.Config.Hidden, x.Config.Slot, x.Config.Order));
+        }
+        int signature = mark.ToHashCode();
         if (signature != _signature)
         {
             _signature = signature;

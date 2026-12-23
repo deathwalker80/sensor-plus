@@ -6,12 +6,29 @@ using SkiaSharp;
 namespace SensorPlus.Boards;
 
 /// <summary>Paints the pieces for the preview, with the values of now. Same rules as piece.lua.</summary>
-public sealed class Painter : IDisposable
+public sealed partial class Painter : IDisposable
 {
     private sealed class Follow
     {
         public double? Now;
+        public bool Still = true;
     }
+
+    /// <summary>A scene between two frames: when it was last looked at, and what it showed.</summary>
+    private sealed class Moment
+    {
+        public double At = -1;
+        public int Shown;
+        public bool Alarm;
+        public Dictionary<string, State> Feeds = [];
+    }
+
+    private readonly Dictionary<Scene, Moment> _moments = [];
+    private readonly List<NetworkInterface> _cards = [];
+    private DateTime _cardsAt;
+    private bool _net;
+    private double _barsAt;
+    private int _readings;
 
     private readonly Dictionary<(Scene, string), SKImage> _pictures = [];
     private readonly Dictionary<(Scene, string), Follow> _follow = [];
@@ -20,7 +37,7 @@ public sealed class Painter : IDisposable
     private readonly List<double> _out = [];
     private readonly Random _dice = new(4);
     private readonly double[] _bars = new double[Spectrum.Bars];
-    private Dictionary<string, SensorState> _sensors = [];
+    private readonly Dictionary<string, SensorState> _sensors = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<string, SensorState> Sensors => _sensors;
     private long _received = -1;
     private long _sent;
@@ -43,8 +60,16 @@ public sealed class Painter : IDisposable
 
     public void Values(IReadOnlyList<SensorState> all)
     {
-        _sensors = all.GroupBy(s => s.Raw.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        Traffic();
+        _sensors.Clear();
+        foreach (SensorState s in all)
+        {
+            _sensors.TryAdd(s.Raw.Id, s);
+        }
+        _readings++;
+        if (_net || Demo)
+        {
+            Traffic();
+        }
     }
 
     private void Traffic()
@@ -70,17 +95,23 @@ public sealed class Painter : IDisposable
         long sent = 0;
         try
         {
-            foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces())
+            // the list of the network cards is long to make, their counters are not
+            if (now - _cardsAt > TimeSpan.FromSeconds(30) || now < _cardsAt)
             {
-                if (n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && n.GetIPProperties().GatewayAddresses.Count > 0)
-                {
-                    IPInterfaceStatistics s = n.GetIPStatistics();
-                    (received, sent) = (received + s.BytesReceived, sent + s.BytesSent);
-                }
+                _cardsAt = now;
+                _cards.Clear();
+                _cards.AddRange(NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up
+                    && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && n.GetIPProperties().GatewayAddresses.Count > 0));
+            }
+            foreach (NetworkInterface n in _cards)
+            {
+                IPInterfaceStatistics s = n.GetIPStatistics();
+                (received, sent) = (received + s.BytesReceived, sent + s.BytesSent);
             }
         }
         catch (Exception e) when (e is NetworkInformationException or PlatformNotSupportedException)
         {
+            _cardsAt = default;
             return;
         }
         if (_received >= 0 && received >= _received && sent >= _sent)
@@ -116,7 +147,7 @@ public sealed class Painter : IDisposable
         return v.ToString(i == 0 ? "0" : "0.0", CultureInfo.InvariantCulture) + " " + steps[i] + unit;
     }
 
-    private State Read(Scene s, Feed f)
+    private State Read(Scene s, Feed f, double seconds, Motion motion)
     {
         const double gb = 1024.0 * 1024 * 1024;
         double v = 0;
@@ -135,8 +166,7 @@ public sealed class Painter : IDisposable
                 there = all > 0;
                 break;
             case Source.Ram:
-                GCMemoryInfo m = GC.GetGCMemoryInfo();
-                (v, all) = Demo ? (21.4 * gb, 64 * gb) : (Used(), m.TotalAvailableMemoryBytes);
+                (v, all) = Demo ? (21.4 * gb, 64 * gb) : Memory();
                 there = all > 0;
                 break;
             case Source.Drive:
@@ -148,9 +178,10 @@ public sealed class Painter : IDisposable
         {
             _follow[(s, f.Name)] = w = new Follow();
         }
-        double near = f.Source == Source.Sensor ? (f.Max - f.Min) / 800 : gb / 100;
-        double now = w.Now is { } a && Math.Abs(v - a) >= near ? a + (v - a) * .2 : v;
-        w.Now = now;
+        // a change too small to be seen is not worth an animation
+        double near = f.Source == Source.Sensor ? (f.Max - f.Min) / 250 : gb / 20;
+        double now = w.Now is { } a && Math.Abs(v - a) >= near && motion != Motion.Still ? a + (v - a) * (1 - Math.Exp(-5 * seconds)) : v;
+        (w.Now, w.Still) = (now, now == v);
         double part;
         string number;
         string text;
@@ -189,14 +220,23 @@ public sealed class Painter : IDisposable
         return new State(part, there ? text : "--", there ? number : "--", c, now, there);
     }
 
-    private static double Used()
+    private (double, double) _memory;
+    private int _memoryAt = -1;
+
+    private (double Used, double All) Memory()
     {
+        if (_memoryAt == _readings)
+        {
+            return _memory;
+        }
+        _memoryAt = _readings;
         if (!OperatingSystem.IsWindows())
         {
-            return GC.GetGCMemoryInfo().MemoryLoadBytes;
+            GCMemoryInfo g = GC.GetGCMemoryInfo();
+            return _memory = (g.MemoryLoadBytes, g.TotalAvailableMemoryBytes);
         }
         var m = new MemoryStatus { Length = 64 };
-        return GlobalMemoryStatusEx(ref m) ? m.TotalPhysical - m.AvailablePhysical : 0;
+        return _memory = GlobalMemoryStatusEx(ref m) ? (m.TotalPhysical - m.AvailablePhysical, m.TotalPhysical) : (0, 0);
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -212,7 +252,19 @@ public sealed class Painter : IDisposable
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatus m);
 
-    private static (double, double) Room(string drive)
+    private readonly Dictionary<string, (DateTime At, (double, double) Room)> _rooms = [];
+
+    private (double, double) Room(string drive)
+    {
+        DateTime now = DateTime.UtcNow;
+        if (!_rooms.TryGetValue(drive, out (DateTime At, (double, double) Room) known) || now - known.At > TimeSpan.FromSeconds(10) || now < known.At)
+        {
+            _rooms[drive] = known = (now, Look(drive));
+        }
+        return known.Room;
+    }
+
+    private static (double, double) Look(string drive)
     {
         try
         {
@@ -225,10 +277,99 @@ public sealed class Painter : IDisposable
         }
     }
 
-    /// <summary>Moves blades, bars and lights by the time gone.</summary>
-    public void Step(double seconds)
+    /// <summary>The time goes on: blades, bars and lights move at the next look.</summary>
+    public void Step(double seconds) => _time += seconds;
+
+    /// <summary>Seconds to the next look worth taking at a scene; null: nothing moves until there are new readings.</summary>
+    public double? Next(Scene s, Motion motion)
     {
-        _time += seconds;
+        bool still = motion == Motion.Still;
+        double calm = motion == Motion.Smooth ? .05 : .125;
+        Moment? m = _moments.GetValueOrDefault(s);
+        if (m == null)
+        {
+            return 0;
+        }
+        if (!still && s.Has<Spectrum>())
+        {
+            return motion == Motion.Smooth ? .04 : .05;
+        }
+        if (!still && s.Elements.OfType<Rotor>().Any(r => m.Feeds.GetValueOrDefault(r.Feed) is { Value: > 0 }))
+        {
+            return motion == Motion.Smooth ? .04 : .08;
+        }
+        if (!still && (m.Alarm || s.Feeds.Any(f => _follow.TryGetValue((s, f.Name), out Follow? w) && !w.Still)))
+        {
+            return calm;
+        }
+        return s.Has<VolumeBar>() ? still ? .5 : .2 : s.Clock ? 1 : null;
+    }
+
+    /// <summary>Looks at the values of now. True when the scene has something else to show than the last time.</summary>
+    public bool Look(Scene s, Motion motion)
+    {
+        if (!_moments.TryGetValue(s, out Moment? m))
+        {
+            _moments[s] = m = new Moment();
+        }
+        double seconds = m.At < 0 ? 0 : Math.Min(.5, _time - m.At);
+        m.At = _time;
+        var hash = new HashCode();
+        m.Feeds.Clear();
+        foreach (Feed f in s.Feeds)
+        {
+            State t = m.Feeds[f.Name] = Read(s, f, seconds, motion);
+            hash.Add(t.Text);
+            hash.Add(t.Number);
+            hash.Add((int)(t.Part * 500));
+            hash.Add((uint)t.Colour);
+            hash.Add(t.There);
+        }
+        m.Alarm = s.Feeds.Any(f => f.Id != null && _sensors.GetValueOrDefault(f.Id)?.Alarm == AlarmState.Alarm)
+            || s.Watch.Any(w => _sensors.GetValueOrDefault(w.Id)?.Alarm == AlarmState.Alarm);
+        hash.Add(m.Alarm ? _time : 0);
+        if (s.Clock)
+        {
+            hash.Add((Clock ?? DateTime.Now).Ticks / TimeSpan.TicksPerMinute);
+        }
+        foreach (Element e in s.Elements)
+        {
+            switch (e)
+            {
+                case Graph:
+                    hash.Add(_readings);
+                    break;
+                case Rotor r when motion != Motion.Still:
+                    double turn = Math.Min(Math.Max(0, m.Feeds[r.Feed].Value) / 1000 * .3 * seconds, .4 / r.Blades);
+                    hash.Add(_angle[s] = (_angle.GetValueOrDefault(s) + turn) % 1);
+                    break;
+                case Spectrum b:
+                    Bars(motion);
+                    foreach (double h in _bars)
+                    {
+                        hash.Add((int)(h * b.Place.Height * s.Scale));
+                    }
+                    break;
+                case VolumeBar:
+                    hash.Add(Demo || Volume == null ? null : Volume());
+                    break;
+            }
+        }
+        int now = hash.ToHashCode();
+        bool other = now != m.Shown;
+        m.Shown = now;
+        return other;
+    }
+
+    private void Bars(Motion motion)
+    {
+        double seconds = Math.Min(.2, _time - _barsAt);
+        _barsAt = _time;
+        if (motion == Motion.Still)
+        {
+            Array.Clear(_bars);
+            return;
+        }
         if (Music != null && !Demo)
         {
             double[]? now = Music();
@@ -247,13 +388,20 @@ public sealed class Painter : IDisposable
         }
     }
 
-    private double _stepped;
+    [System.Text.RegularExpressions.GeneratedRegex(@"\{(\w+)\}")]
+    private static partial System.Text.RegularExpressions.Regex Marks();
 
-    /// <summary>The canvas is already moved to the piece, in points of the monitor.</summary>
-    public void Draw(SKCanvas c, Scene s, double seconds = 0)
+    /// <summary>Looks and paints. The canvas is already moved to the piece, in points of the monitor.</summary>
+    public void Draw(SKCanvas c, Scene s)
     {
-        _stepped = seconds;
-        Dictionary<string, State> f = s.Feeds.ToDictionary(x => x.Name, x => Read(s, x));
+        Look(s, Motion.Smooth);
+        Paint(c, s);
+    }
+
+    /// <summary>Paints what the last look saw.</summary>
+    public void Paint(SKCanvas c, Scene s)
+    {
+        Dictionary<string, State> f = _moments[s].Feeds;
         Palette p = s.Palette;
         SKColor hot = p.Main;
         byte glow = 255;
@@ -277,7 +425,7 @@ public sealed class Painter : IDisposable
             "rim" => Palette.Mix(hot, SKColors.White, .38),
             _ => name[^1] == 'N' ? Palette.Mix(f[name[..^1]].Colour, SKColors.White, .25) : f[name[..^1]].Colour,
         };
-        string Fill(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\{(\w+)\}", m => m.Groups[1].Value switch
+        string Fill(string text) => !text.Contains('{') ? text : Marks().Replace(text, m => m.Groups[1].Value switch
         {
             "title" => title,
             "time" => (Clock ?? DateTime.Now).ToString("HH:mm", CultureInfo.InvariantCulture),
@@ -316,11 +464,9 @@ public sealed class Painter : IDisposable
                     Curve(c, s, g);
                     break;
                 case Rotor r:
-                    double angle = _angle.GetValueOrDefault(s);
-                    angle = _angle[s] = (angle + Math.Min(Math.Max(0, f[r.Feed].Value) / 1000 * .3 * _stepped, .4 / r.Blades)) % 1;
                     c.Save();
                     c.Translate(r.X, r.Y);
-                    c.RotateDegrees((float)angle * 360);
+                    c.RotateDegrees((float)_angle.GetValueOrDefault(s) * 360);
                     c.Translate(-r.Size / 2, -r.Size / 2);
                     Put(c, s, r.Name, new SKRect(0, 0, r.Size, r.Size), r.Draw, null);
                     c.Restore();
@@ -484,6 +630,11 @@ public sealed class Painter : IDisposable
         {
             _follow.Remove(key);
         }
+        foreach (Scene key in _moments.Keys.Where(k => !used.Contains(k)).ToList())
+        {
+            _moments.Remove(key);
+        }
+        _net = used.Any(s => s.Elements.OfType<Graph>().Any(g => g.Feed is "in" or "out"));
         foreach (Scene key in _angle.Keys.Where(k => !used.Contains(k)).ToList())
         {
             _angle.Remove(key);

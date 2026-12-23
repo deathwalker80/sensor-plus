@@ -31,6 +31,11 @@ public sealed class MainWindow : Window
 
     /// <summary>The dashboard drawn by the program itself; null in the preview tool.</summary>
     internal BoardPanel? Panel { get; set; }
+    internal Games? Games { get; set; }
+
+    /// <summary>Called when the settings about movement or games change.</summary>
+    internal Action Paced { get; set; } = () => { };
+
     public Snapshot? Last { get; private set; }
 
     /// <summary>Set by the preview tool: a line says that the values are invented.</summary>
@@ -70,6 +75,13 @@ public sealed class MainWindow : Window
             }
         };
         Opened += (_, _) => FitToScreen();
+        PropertyChanged += (_, e) =>
+        {
+            if ((e.Property == WindowStateProperty || e.Property == IsVisibleProperty) && Last != null)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => Display(Last, false));
+            }
+        };
         Build();
     }
 
@@ -248,10 +260,12 @@ public sealed class MainWindow : Window
         _news.Child = g;
     }
 
-    public void Display(Snapshot s)
+    public void Display(Snapshot s) => Display(s, true);
+
+    private void Display(Snapshot s, bool isNew)
     {
         Last = s;
-        foreach (SensorState x in s.Sensors)
+        foreach (SensorState x in isNew ? s.Sensors : [])
         {
             if (x.Value is not { } v)
             {
@@ -267,7 +281,8 @@ public sealed class MainWindow : Window
                 h.RemoveAt(0);
             }
         }
-        if (!IsVisible)
+        // nobody is looking: the page is brought up to date when the window comes back
+        if (!IsVisible || WindowState == WindowState.Minimized)
         {
             return;
         }
@@ -279,7 +294,8 @@ public sealed class MainWindow : Window
     {
         int n = s.Sensors.Count(x => x.Value.HasValue);
         Put(0, s.Problem != null ? Look.Bad : n > 0 ? Look.Good : Look.Warn,
-            s.Problem ?? L.T($"{n} sensori letti", $"{n} sensors read"));
+            s.Problem ?? L.T($"{n} sensori letti", $"{n} sensors read")
+                + (s.Playing ? L.T($", ogni {s.Pause:0} secondi durante il gioco", $", every {s.Pause:0} seconds while a game runs") : ""));
         Put(1, Colour(s.SpeedFan), "SpeedFan: " + Words(s.SpeedFan, true));
         Put(2, Colour(s.Plugin), "Plugin: " + Words(s.Plugin, false));
 

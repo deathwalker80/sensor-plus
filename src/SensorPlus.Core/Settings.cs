@@ -3,16 +3,46 @@ using System.Text.Json.Serialization;
 
 namespace SensorPlus.Core;
 
+public enum Motion
+{
+    Light,
+    Smooth,
+
+    /// <summary>Fans and music bars do not move, values change at once.</summary>
+    Still,
+}
+
 public sealed class Settings
 {
     public const int MinInterval = 1;
     public const int MaxInterval = 10;
+
+    /// <summary>Choices for the readings while a game runs. The plugin of Rainmeter takes data 30 seconds old for a closed program.</summary>
+    public static readonly int[] GameChoices = [2, 3, 5, 10, 15];
 
     public string? Language { get; set; }
     public int IntervalSeconds { get; set; } = 1;
 
     /// <summary>In 0.1.0 the usual pause was 2 seconds, disks included.</summary>
     public bool FastReadings { get; set; }
+
+    /// <summary>While a game runs the readings are GameSeconds apart, and the dashboard stays still if GameStill.</summary>
+    public bool GameMode { get; set; } = true;
+    public int GameSeconds { get; set; } = 5;
+    public bool GameStill { get; set; } = true;
+
+    /// <summary>Any program that takes the whole monitor counts as a game.</summary>
+    public bool GameFullScreen { get; set; } = true;
+
+    /// <summary>File names of programs that count also in a window ("game.exe").</summary>
+    public List<string> GamePrograms { get; set; } = [];
+
+    /// <summary>How the panel moves.</summary>
+    public Motion Motion { get; set; } = Motion.Light;
+
+    /// <summary>Version of the program that wrote the pieces Rainmeter shows.</summary>
+    public string? PiecesOf { get; set; }
+
     public bool StartHidden { get; set; }
     public bool CloseToTray { get; set; } = true;
     public bool SpeedFanBlock { get; set; } = true;
@@ -114,6 +144,9 @@ public sealed class Settings
             IntervalSeconds = IntervalSeconds == 2 ? 1 : IntervalSeconds;
         }
         IntervalSeconds = Math.Clamp(IntervalSeconds, MinInterval, MaxInterval);
+        GameSeconds = GameChoices.MinBy(c => Math.Abs(c - GameSeconds));
+        GamePrograms = (GamePrograms ?? []).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Motion = Enum.IsDefined(Motion) ? Motion : Motion.Light;
         Board?.Clean();
         HistoryDays = Math.Clamp(HistoryDays, 0, 365);
         Fans = new Dictionary<string, FanSetting>(Fans ?? [], StringComparer.OrdinalIgnoreCase);

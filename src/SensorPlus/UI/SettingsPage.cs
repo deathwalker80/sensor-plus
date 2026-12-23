@@ -18,6 +18,12 @@ internal sealed class SettingsPage : IPage
     private readonly TextBlock _startOutcome = Look.Text("", null, true);
     private readonly TextBlock _updateOutcome = Look.Text("", "dim", true);
 
+    private readonly TextBlock _gameText = Look.Text("", null, true);
+    private readonly TextBlock _weightText = Look.Text(L.T("Misura in corso...", "Measuring..."), null, true);
+    private readonly TextBlock _parts = Look.Text("", "dim", true);
+    private readonly Weight _weight = new();
+    private long _weighed;
+
     public Control View { get; }
 
     /// <summary>Set by the preview tool, where Windows cannot be asked.</summary>
@@ -61,7 +67,25 @@ internal sealed class SettingsPage : IPage
         every.Children.Add(Look.Text(L.T("Leggi i sensori ogni", "Read the sensors every")));
         every.Children.Add(interval.At(1));
 
-        StackPanel readCard = Look.Column(8, Look.Text(L.T("Lettura", "Reading"), "h2"), every,
+        StackPanel gameCard = GameCard();
+        StackPanel weightCard = Look.Column(8, Look.Text(L.T("Consumo di Sensor Plus", "What Sensor Plus takes"), "h2"), _weightText, _parts,
+            Look.Text(L.T("I componenti lenti a rispondere vengono letti meno spesso, i dischi uno alla volta ogni 20 secondi.",
+                "Parts that are slow to answer are read less often, disks one at a time every 20 seconds."), "dim", true));
+        var motion = new ComboBox { Width = 130, HorizontalAlignment = HorizontalAlignment.Left };
+        motion.Items.Add(L.T("leggere", "light"));
+        motion.Items.Add(L.T("fluide", "smooth"));
+        motion.Items.Add(L.T("ferme", "still"));
+        motion.SelectedIndex = (int)settings.Motion;
+        motion.SelectionChanged += (_, _) =>
+        {
+            _window.Engine.Change(s => s.Motion = (Motion)motion.SelectedIndex);
+            _window.Paced();
+        };
+        var moves = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        moves.Children.Add(Look.Text(L.T("Animazioni del pannello", "Animations of the panel")));
+        moves.Children.Add(motion.At(1));
+
+        StackPanel readCard = Look.Column(8, Look.Text(L.T("Lettura", "Reading"), "h2"), every, moves,
             Look.Check(L.T("Leggi anche i moduli RAM (dal prossimo avvio)", "Read the RAM modules too (from the next start)"),
                 settings.RamModules, on => _window.Engine.Change(s => s.RamModules = on)),
             Look.Text(L.T("Usano lo stesso collegamento dei programmi per le luci RGB: se qualcosa si comporta male, togli la spunta.",
@@ -140,8 +164,8 @@ internal sealed class SettingsPage : IPage
         }
         _window.Updater.Changed += Told;
 
-        var left = Look.Column(12, Look.Card(driverCard), Look.Card(importCard), Look.Card(alarmCard), Look.Card(reportCard));
-        var right = Look.Column(12, Look.Card(readCard), Look.Card(windowCard), Look.Card(updateCard));
+        var left = Look.Column(12, Look.Card(driverCard), Look.Card(importCard), Look.Card(alarmCard), Look.Card(updateCard), Look.Card(reportCard));
+        var right = Look.Column(12, Look.Card(readCard), Look.Card(gameCard), Look.Card(weightCard), Look.Card(windowCard));
         if (settings.LoadProblem is { } problem)
         {
             TextBlock t = Look.Text(L.T("Le impostazioni salvate non si leggevano: ne resta una copia in settings.json.bad. ",
@@ -153,6 +177,106 @@ internal sealed class SettingsPage : IPage
         g.Children.Add(left);
         g.Children.Add(right.At(1));
         View = new ScrollViewer { Content = g, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    }
+
+    private StackPanel GameCard()
+    {
+        var seconds = new ComboBox { Width = 130, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (int i in Settings.GameChoices)
+        {
+            seconds.Items.Add(i.ToString(CultureInfo.InvariantCulture) + L.T(" secondi", " seconds"));
+        }
+        seconds.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.GameChoices, _settings.GameSeconds));
+        seconds.SelectionChanged += (_, _) => Paced(s => s.GameSeconds = Settings.GameChoices[seconds.SelectedIndex]);
+        var every = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        every.Children.Add(Look.Text(L.T("Durante il gioco leggi ogni", "While a game runs read every")));
+        every.Children.Add(seconds.At(1));
+
+        var programs = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        var add = new ComboBox { PlaceholderText = L.T("Aggiungi un programma aperto", "Add an open program"), HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 260 };
+        void List()
+        {
+            programs.Children.Clear();
+            foreach (string name in _settings.GamePrograms)
+            {
+                Button b = Look.Button(name + "   " + L.T("togli", "remove"), () =>
+                {
+                    Paced(s => s.GamePrograms.Remove(name));
+                    List();
+                }, "chip");
+                programs.Children.Add(b);
+            }
+            programs.IsVisible = programs.Children.Count > 0;
+        }
+        add.DropDownOpened += (_, _) => add.ItemsSource = Games.Open().Where(n => !_settings.GamePrograms.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
+        add.SelectionChanged += (_, _) =>
+        {
+            if (add.SelectedItem is string name)
+            {
+                Paced(s => s.GamePrograms.Add(name));
+                List();
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => add.SelectedItem = null);
+            }
+        };
+        List();
+        StackPanel choices = Look.Column(6, every,
+            Look.Check(L.T("Ferma animazioni e barre della musica", "Stop animations and music bars"), _settings.GameStill, on => Paced(s => s.GameStill = on)),
+            Look.Check(L.T("Vale per ogni programma a schermo intero", "For every full-screen program"), _settings.GameFullScreen, on => Paced(s => s.GameFullScreen = on)),
+            Look.Text(L.T("E per questi programmi, anche in finestra:", "And for these programs, in a window too:")), programs, add, _gameText,
+            Look.Text(L.T("Se un valore supera la soglia, le letture tornano normali per un minuto. Se le ventole le guida Sensor Plus, le temperature non aspettano mai più di 2 secondi.",
+                "If a value goes over its threshold, the readings are back to normal for a minute. If Sensor Plus drives the fans, temperatures never wait more than 2 seconds."), "dim", true));
+        choices.IsEnabled = _settings.GameMode;
+        choices.Opacity = _settings.GameMode ? 1 : .45;
+        return Look.Column(6, Look.Text(L.T("Mentre giochi", "While you play"), "h2"),
+            Look.Check(L.T("Rallenta le letture durante i giochi", "Slow the readings down while a game runs"), _settings.GameMode, on =>
+            {
+                Paced(s => s.GameMode = on);
+                choices.IsEnabled = on;
+                choices.Opacity = on ? 1 : .45;
+                Playing();
+            }), choices);
+    }
+
+    private void Paced(Action<Settings> change)
+    {
+        _window.Engine.Change(change);
+        _window.Paced();
+    }
+
+    private void Playing()
+    {
+        string? game = _window.Games?.Running;
+        _gameText.Text = !_settings.GameMode ? "" : game == null ? L.T("Adesso: nessun gioco, letture normali.", "Now: no game, usual readings.")
+            : L.T($"Adesso: {game}, letture ogni {_window.Last?.Pause:0} secondi.", $"Now: {game}, readings every {_window.Last?.Pause:0} seconds.");
+        _gameText.IsVisible = _settings.GameMode;
+        _gameText.Foreground = game == null ? Look.Dim : Look.Good;
+    }
+
+    private void Weigh()
+    {
+        if (Environment.TickCount64 - _weighed < 4500 && _weighed != 0)
+        {
+            return;
+        }
+        _weighed = Environment.TickCount64;
+        if (Preview)
+        {
+            Show(.011, 118 << 20, [new("AMD Ryzen 9 9900X", 11, 1), new("NVIDIA GeForce RTX 4090", 6, 1), new("Kingston Fury", 140, 10)]);
+        }
+        else if (_weight.Look() is { } w)
+        {
+            Show(w.Core, w.Memory, _window.Engine.Costs);
+        }
+
+        void Show(double core, long memory, IReadOnlyList<PartCost> costs)
+        {
+            string N(double v, string f) => v.ToString(f, CultureInfo.InvariantCulture);
+            _weightText.Text = L.T($"Processore: {N(core * 100 / Environment.ProcessorCount, "0.00")}% del PC ({N(core * 100, "0.0")}% di un core). Memoria: {memory >> 20} MB.",
+                $"Processor: {N(core * 100 / Environment.ProcessorCount, "0.00")}% of the PC ({N(core * 100, "0.0")}% of one core). Memory: {memory >> 20} MB.");
+            _parts.Text = string.Join("\n", costs.OrderByDescending(c => c.Milliseconds / c.Every).Take(4)
+                .Select(c => c.Name + ": " + N(c.Milliseconds, "0.0") + L.T(" ms ogni ", " ms every ") + N(c.Every, "0.#") + " s"));
+            _parts.IsVisible = costs.Count > 0;
+        }
     }
 
     private void ImportDefault()
@@ -288,6 +412,8 @@ internal sealed class SettingsPage : IPage
 
     public void Display(Snapshot s)
     {
+        Playing();
+        Weigh();
         _driverText.Text = s.DriverReady
             ? L.T("PawnIO risponde.", "PawnIO answers.")
             : L.T("PawnIO non risponde: senza, CPU, scheda madre, ventole e tensioni non si leggono.",

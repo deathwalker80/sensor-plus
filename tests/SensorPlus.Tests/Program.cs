@@ -52,6 +52,9 @@ if (args.Length == 3 && args[0] == "--dashboard")
             case "open":
                 Console.WriteLine(RainmeterLink.Send("!LoadLayout \"Sensor Plus\""));
                 continue;
+            case "calm" or "awake":
+                Console.WriteLine(RainmeterLink.Send($"!SetVariableGroup Calm {(word == "calm" ? 5 : 0)} SensorPlus"));
+                continue;
             case "alarm":
                 source.PumpStopped = true;
                 break;
@@ -104,6 +107,20 @@ if (args.Length == 3 && args[0] == "--dashboard")
         Piece first = board.Pieces.First(p => p.Kind != PieceKind.Panel);
         Console.WriteLine($"{live.Problem ?? "done"} {first.Slot} {first.X} {first.Y} {board.Pieces.Count}");
     }
+    return 0;
+}
+
+if (args.Length == 2 && args[0] == "--settings")
+{
+    // settings with a dashboard on the panel, to weigh the program with it
+    using var engine = new Engine(new DemoSource(), new Settings(), args[1]);
+    IReadOnlyList<SensorState> all = engine.Tick().Sensors;
+    var board = new Board { Width = 1920, Height = 1080, Taskbar = 48 };
+    foreach (Piece p in BoardModels.Make("planet", BoardSensors.For(all), true, board.Width, board.Floor))
+    {
+        board.Add(p);
+    }
+    new Settings { Board = board, Panel = true, CheckUpdates = false, Language = "en" }.Save(args[1]);
     return 0;
 }
 
@@ -783,6 +800,72 @@ string[] cfg =
         && Dashboard.ReadPlaces(follows, board)[shifted.Slot] == (shifted.X, shifted.Y) && follows.Contains("[Ageo\\Date]\r\nActive=1"));
     shifted.X -= 11;
     Check("dashboard: the one of the first builds gives way", !Dashboard.MakeLayout("[SensorPlus\\Planet]\nActive=1\nWindowX=2174\nWindowY=1440\n", board, Size, screens).Text.Contains("Planet"));
+}
+
+{
+    Check("cadence: disks every 20 seconds, modules every 10, a slow part less often, the rest at every reading",
+        Cadence.Pause(HardwareClass.Storage, false, 3, 1, false) == 20 && Cadence.Pause(HardwareClass.Memory, true, 3, 1, false) == 10
+        && Cadence.Pause(HardwareClass.Memory, true, 400, 1, false) == 20 && Cadence.Pause(HardwareClass.Gpu, false, 40, 1, false) == 2
+        && Cadence.Pause(HardwareClass.Gpu, false, 400, 1, false) == 3 && Cadence.Pause(HardwareClass.Cpu, false, 10, 1, false) == 1);
+    Check("cadence: what the fans follow is read every time", Cadence.Pause(HardwareClass.Gpu, false, 400, 1, true) == 1);
+    Check("game: slower, never faster than usual, 2 seconds with the fans", Cadence.Between(1, true, 10, false) == 10 && Cadence.Between(10, true, 5, false) == 10
+        && Cadence.Between(1, true, 10, true) == 2 && Cadence.Between(1, false, 10, false) == 1);
+
+    var source = new DemoSource();
+    var settings = new Settings { GameSeconds = 15 };
+    using var engine = new Engine(source, settings, file);
+    Snapshot usual = engine.Tick();
+    engine.Play(true);
+    Snapshot playing = engine.Tick();
+    Check("game: the readings slow down", usual is { Pause: 1, Playing: false } && playing is { Pause: 15, Playing: true });
+    source.PumpStopped = true;
+    engine.Tick();
+    Check("game: a pump that stops brings the usual readings back", engine.Tick() is { Pause: 1, Playing: false });
+    using var free = new Engine(new DemoSource(), new Settings { GameMode = false }, file);
+    free.Play(true);
+    Check("game: not if the user does not want it", free.Tick() is { Pause: 1, Playing: false });
+
+    IReadOnlyList<SensorState> all = usual.Sensors;
+    var writer = new PluginLayout.Writer();
+    writer.Build(all, 5);
+    engine.Change(x => x.Sensors[all[3].Raw.Id].Alias = "Another");
+    byte[] fresh = PluginLayout.Build(all.Take(all.Count - 2).ToList(), 9);
+    Check("plugin block: written over the one before, the same bytes as a new one", writer.Build(all.Take(all.Count - 2).ToList(), 9).AsSpan(0, writer.Length).SequenceEqual(fresh)
+        && Encoding.Unicode.GetString(fresh).Contains("Another"));
+
+    var board = new Board { Width = 1920, Height = 1080 };
+    foreach (Piece p in BoardModels.Make("planet", BoardSensors.For(all), true, 1920, 1080))
+    {
+        board.Add(p);
+    }
+    double[] music = new double[Spectrum.Bars];
+    using var painter = new Painter { Clock = new DateTime(2026, 12, 23, 12, 0, 0), Music = () => music, Volume = () => (.5, false) };
+    painter.Values(all);
+    Dictionary<PieceKind, Scene> scenes = board.Pieces.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => new Maker(board, all, true).Make(g.First()));
+    void Turn(Motion m)
+    {
+        painter.Step(.1);
+        foreach (Scene s in scenes.Values)
+        {
+            painter.Look(s, m);
+        }
+    }
+    for (int i = 0; i < 50; i++)
+    {
+        Turn(Motion.Light);
+    }
+    painter.Step(.1);
+    Check("panel: with the same values nothing is painted again, but the fan", scenes.All(s => painter.Look(s.Value, Motion.Light) == (s.Key == PieceKind.Fan)));
+    Check("panel: a piece that stands still sleeps until the next reading", painter.Next(scenes[PieceKind.Planet], Motion.Light) == null && painter.Next(scenes[PieceKind.Fan], Motion.Light) == .08);
+    music[3] = .9;
+    painter.Step(.1);
+    Check("panel: the bars move with the music", painter.Look(scenes[PieceKind.Music], Motion.Light));
+    Turn(Motion.Still);
+    painter.Step(.1);
+    Check("panel: still during a game, fan and music too", scenes.Values.All(s => !painter.Look(s, Motion.Still)) && painter.Next(scenes[PieceKind.Fan], Motion.Still) == null
+        && painter.Next(scenes[PieceKind.Music], Motion.Still) == null);
+    string ini = Encoding.Unicode.GetString(Skin.Files(board, all, true).First(f => f.Key.EndsWith(".ini") && Encoding.Unicode.GetString(f.Value).Contains("Plugin=AudioLevel")).Value);
+    Check("Rainmeter: the bars are measured only when the script asks", ini.Contains("Group=SensorPlus") && ini.Contains("music.lua") && ini.Split("Group=Audio").Length == Spectrum.Bars + 2);
 }
 
 Directory.Delete(folder, true);

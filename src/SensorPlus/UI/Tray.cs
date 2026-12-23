@@ -16,6 +16,10 @@ public sealed class Tray : IDisposable
     private NativeMenuItem? _update;
     private readonly WindowIcon _plain;
     private string _shown = "";
+    private long _told;
+
+    /// <summary>The numbers already drawn: a temperature goes up and down over the same few.</summary>
+    private readonly Dictionary<string, WindowIcon> _drawn = [];
 
     public Tray(MainWindow window, Action quit)
     {
@@ -60,8 +64,30 @@ public sealed class Tray : IDisposable
         if (key != _shown)
         {
             _shown = key;
-            _icon.Icon = text.Length == 0 ? _plain : Draw(text, sensor!.Alarm);
+            if (text.Length == 0)
+            {
+                _icon.Icon = _plain;
+            }
+            else
+            {
+                if (!_drawn.TryGetValue(key, out WindowIcon? icon))
+                {
+                    if (_drawn.Count > 200)
+                    {
+                        _drawn.Clear();
+                    }
+                    _drawn[key] = icon = Draw(text, sensor!.Alarm);
+                }
+                _icon.Icon = icon;
+            }
         }
+        // every new text is work for the taskbar of Windows too
+        long now = Environment.TickCount64;
+        if (_told != 0 && now - _told < 4900)
+        {
+            return;
+        }
+        _told = now;
         // Windows cuts the text at 127 characters
         var lines = new List<string>();
         int length = 0;

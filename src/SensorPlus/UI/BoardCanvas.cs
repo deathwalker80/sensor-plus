@@ -15,7 +15,7 @@ namespace SensorPlus.UI;
 internal sealed class BoardCanvas : Control
 {
     private const double Grip = 7;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(66) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly Scenery _scenes = new();
     private Board _board = new();
     private IReadOnlyList<SensorState> _all = [];
@@ -48,8 +48,10 @@ internal sealed class BoardCanvas : Control
         ClipToBounds = true;
         _timer.Tick += (_, _) =>
         {
-            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { WindowState: not WindowState.Minimized })
+            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { WindowState: not WindowState.Minimized } w)
             {
+                // behind another window, or beside the one in use, a look a second is enough
+                _timer.Interval = TimeSpan.FromMilliseconds(w.IsActive ? 80 : 1000);
                 InvalidateVisual();
             }
         };
@@ -160,7 +162,7 @@ internal sealed class BoardCanvas : Control
             _frame = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         }
         DateTime now = DateTime.UtcNow;
-        double seconds = Math.Min(.2, (now - _drawn).TotalSeconds);
+        double seconds = Math.Min(1, (now - _drawn).TotalSeconds);
         _drawn = now;
         Painter.Step(seconds);
         using (ILockedFramebuffer f = _frame.Lock())
@@ -173,7 +175,7 @@ internal sealed class BoardCanvas : Control
             {
                 c.Save();
                 c.Translate(p.X, p.Y);
-                Painter.Draw(c, _scenes[p.Slot], seconds);
+                Painter.Draw(c, _scenes[p.Slot]);
                 c.Restore();
             }
             c.Flush();

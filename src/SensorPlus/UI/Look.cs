@@ -176,8 +176,14 @@ internal sealed class Dial : Control
 
     public void Set(double part, IBrush brush)
     {
-        _part = Math.Clamp(double.IsFinite(part) ? part : 0, 0, 1);
-        _colour = brush is ISolidColorBrush b ? b.Color : _colour;
+        part = Math.Clamp(double.IsFinite(part) ? part : 0, 0, 1);
+        Color colour = brush is ISolidColorBrush b ? b.Color : _colour;
+        // less than a point of the arc
+        if (Math.Abs(part - _part) < .008 && colour == _colour && _shown >= 0)
+        {
+            return;
+        }
+        (_part, _colour) = (part, colour);
         if (_shown < 0)
         {
             _shown = _part;

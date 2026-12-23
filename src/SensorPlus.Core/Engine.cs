@@ -14,6 +14,12 @@ public sealed record Snapshot(IReadOnlyList<SensorState> Sensors, DateTime Time,
     string? Problem, bool DriverReady = true)
 {
     public IReadOnlyList<DiskState> Disks { get; init; } = [];
+
+    /// <summary>Seconds to the next reading.</summary>
+    public double Pause { get; init; } = 1;
+
+    /// <summary>Read slowly, because a game runs.</summary>
+    public bool Playing { get; init; }
 }
 
 /// <summary>Reads on its own thread, applies the user's choices, publishes the two blocks, tells who listens.</summary>
@@ -23,6 +29,8 @@ public sealed class Engine : IDisposable
     {
         public double Min = double.MaxValue;
         public double Max = double.MinValue;
+        public SensorState? Last;
+        public double Offset;
     }
 
     private readonly ISensorSource _source;
@@ -36,6 +44,13 @@ public sealed class Engine : IDisposable
     private volatile bool _stop;
     private SharedBlock? _speedFan;
     private SharedBlock? _plugin;
+    private readonly PluginLayout.Writer _writer = new();
+    private HashSet<string> _alarmed = [];
+    private DateTime _watchful = DateTime.MinValue;
+    private volatile bool _playing;
+
+    /// <summary>After a value goes out of its limits the readings go back to the usual pace for this long: an alarm must not come late.</summary>
+    private static readonly TimeSpan Watchful = TimeSpan.FromSeconds(60);
 
     /// <summary>Raised on the reading thread.</summary>
     public event Action<Snapshot>? Updated;
@@ -75,6 +90,25 @@ public sealed class Engine : IDisposable
         }
     }
 
+    /// <summary>A game or another program chosen by the user runs: readings slow down, if the settings say so.</summary>
+    public void Play(bool on)
+    {
+        if (_playing != on)
+        {
+            _playing = on;
+            _wake.Set();
+        }
+    }
+
+    public IReadOnlyList<PartCost> Costs => _source.Costs;
+
+    private (double Pause, bool Slow, bool Fans) Pace()
+    {
+        bool fans = _settings.FanControl && _settings.Fans.Values.Any(f => f.Enabled);
+        bool slow = _playing && _settings.GameMode && DateTime.UtcNow >= _watchful;
+        return (Cadence.Between(_settings.IntervalSeconds, slow, _settings.GameSeconds, fans), slow, fans);
+    }
+
     public void ResetRanges()
     {
         lock (_lock)
@@ -108,17 +142,18 @@ public sealed class Engine : IDisposable
         }
         while (!_stop)
         {
+            double pause = _settings.IntervalSeconds;
             long begun = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
-                Tick(problem);
+                pause = Tick(problem).Pause;
             }
             catch (Exception e)
             {
                 Updated?.Invoke(new Snapshot([], DateTime.Now, BlockState.Failed, BlockState.Failed, e.Message));
             }
             // the time of the reading itself is part of the pause: one a second is really one a second
-            TimeSpan rest = TimeSpan.FromSeconds(_settings.IntervalSeconds) - System.Diagnostics.Stopwatch.GetElapsedTime(begun);
+            TimeSpan rest = TimeSpan.FromSeconds(pause) - System.Diagnostics.Stopwatch.GetElapsedTime(begun);
             _wake.WaitOne(rest > TimeSpan.FromMilliseconds(50) ? rest : TimeSpan.FromMilliseconds(50));
         }
     }
@@ -126,24 +161,38 @@ public sealed class Engine : IDisposable
     public Snapshot Tick(string? problem = null)
     {
         IReadOnlyList<Reading> readings;
+        double pause;
+        bool fans;
+        lock (_lock)
+        {
+            (pause, _, fans) = Pace();
+        }
         lock (_hardware)
         {
-            readings = _source.Read();
+            readings = _source.Read(pause, fans);
         }
         Snapshot snapshot;
         lock (_lock)
         {
             LastReadings = readings;
             Learn(readings);
-            HashSet<(string, SensorKind, string)> others = readings.Where(r => !IsEc(r))
-                .Select(r => (r.Hardware, r.Kind, r.Name)).ToHashSet();
-            List<SensorState> states = readings
-                .Select(r => Apply(r, IsEc(r) && others.Contains((r.Hardware, r.Kind, r.Name)))).ToList();
+            var states = new List<SensorState>(readings.Count);
+            foreach (Reading r in readings)
+            {
+                states.Add(Apply(r, IsEc(r) && readings.Any(o => o.Kind == r.Kind && o.Name == r.Name && o.Hardware == r.Hardware && !IsEc(o))));
+            }
+            HashSet<string> alarmed = states.Where(s => s.Alarm == AlarmState.Alarm).Select(s => s.Raw.Id).ToHashSet();
+            if (alarmed.Any(id => !_alarmed.Contains(id)))
+            {
+                _watchful = DateTime.UtcNow + Watchful;
+            }
+            _alarmed = alarmed;
             BlockState sf = Publish(ref _speedFan, _settings.SpeedFanBlock, SpeedFanLayout.MapName, SpeedFanLayout.Size, -1,
-                () => SpeedFanLayout.Build(states));
+                () => (SpeedFanLayout.Build(states), SpeedFanLayout.Size));
             BlockState pl = Publish(ref _plugin, _settings.PluginBlock, PluginLayout.MapName, PluginLayout.Size,
-                PluginLayout.SequenceAt, () => PluginLayout.Build(states, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady) { Disks = _source.Disks };
+                PluginLayout.SequenceAt, () => (_writer.Build(states, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), _writer.Length));
+            (pause, bool slow, _) = Pace();
+            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady) { Disks = _source.Disks, Pause = pause, Playing = slow };
         }
         Updated?.Invoke(snapshot);
         return snapshot;
@@ -152,11 +201,12 @@ public sealed class Engine : IDisposable
     private void Learn(IReadOnlyList<Reading> readings)
     {
         bool changed = false;
-        int order = _settings.Sensors.Count == 0 ? 0 : _settings.Sensors.Values.Max(c => c.Order) + 1;
+        int order = -1;
         foreach (Reading r in readings)
         {
             if (!_settings.Sensors.ContainsKey(r.Id))
             {
+                order = order >= 0 ? order : _settings.Sensors.Values.Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1;
                 _settings.Sensors[r.Id] = Defaults.For(r, order++);
                 changed = true;
             }
@@ -194,31 +244,37 @@ public sealed class Engine : IDisposable
     private SensorState Apply(Reading r, bool sameName)
     {
         SensorConfig c = _settings.Sensors[r.Id];
+        if (!_ranges.TryGetValue(r.Id, out Range? range))
+        {
+            _ranges[r.Id] = range = new Range();
+        }
+        // nothing new: the same object as before, its thresholds and name are always the ones of now
+        if (range.Last is { } last && ReferenceEquals(last.Raw, r) && ReferenceEquals(last.Config, c) && range.Offset == c.Offset && last.SameName == sameName)
+        {
+            return last;
+        }
         double? value = r.Value is { } v && double.IsFinite(v) ? v + c.Offset : null;
         if (value is { } x)
         {
-            if (!_ranges.TryGetValue(r.Id, out Range? range))
-            {
-                _ranges[r.Id] = range = new Range();
-            }
             // kept without the offset, so that changing the offset does not leave false extremes behind
             range.Min = Math.Min(range.Min, x - c.Offset);
             range.Max = Math.Max(range.Max, x - c.Offset);
         }
-        bool seen = _ranges.TryGetValue(r.Id, out Range? known);
-        return new SensorState
+        bool seen = range.Max >= range.Min;
+        range.Offset = c.Offset;
+        return range.Last = new SensorState
         {
             Raw = r,
             Config = c,
             SameName = sameName,
             Value = value,
-            Min = seen ? known!.Min + c.Offset : null,
-            Max = seen ? known!.Max + c.Offset : null,
+            Min = seen ? range.Min + c.Offset : null,
+            Max = seen ? range.Max + c.Offset : null,
         };
     }
 
     /// <summary>A name in use (SpeedFan still open) is tried again at every turn: closing SpeedFan is enough.</summary>
-    private static BlockState Publish(ref SharedBlock? block, bool wanted, string name, int size, int sequenceAt, Func<byte[]> data)
+    private static BlockState Publish(ref SharedBlock? block, bool wanted, string name, int size, int sequenceAt, Func<(byte[] Bytes, int Length)> data)
     {
         if (!wanted)
         {
@@ -233,7 +289,8 @@ public sealed class Engine : IDisposable
         try
         {
             block ??= new SharedBlock(name, size, sequenceAt);
-            block.Write(data());
+            (byte[] bytes, int length) = data();
+            block.Write(bytes, length);
             return BlockState.Publishing;
         }
         catch (SharedBlock.NameInUseException)

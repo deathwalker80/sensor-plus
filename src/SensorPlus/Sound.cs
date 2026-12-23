@@ -16,6 +16,9 @@ internal static class Sound
     private static readonly object Lock = new();
     private static readonly AutoResetEvent Wake = new(false);
     private static readonly float[] Samples = new float[Size];
+    private static readonly float[] Shape = Enumerable.Range(0, Size).Select(i => (float)FastFourierTransform.HannWindow(i, Size)).ToArray();
+    private static readonly Complex[] Data = new Complex[Size];
+    private static readonly double[] Heights = new double[Spectrum.Bars];
     private static int _at;
     private static int _rate = 48000;
     private static DateTime _heard;
@@ -25,11 +28,11 @@ internal static class Sound
     private static Action<AudioEndpointVolume>? _wish;
     private static Thread? _thread;
 
-    /// <summary>Null: nothing to listen to.</summary>
+    /// <summary>Null: nothing to listen to. From the UI thread only; the same array every time.</summary>
     public static double[]? Bands()
     {
         Ask(ref _musicAsked);
-        var data = new Complex[Size];
+        Complex[] data = Data;
         int rate;
         lock (Lock)
         {
@@ -40,12 +43,13 @@ internal static class Sound
             }
             for (int i = 0; i < Size; i++)
             {
-                data[i].X = (float)(Samples[(_at + i) % Size] * FastFourierTransform.HannWindow(i, Size));
+                data[i].X = Samples[(_at + i) % Size] * Shape[i];
+                data[i].Y = 0;
             }
             rate = _rate;
         }
         FastFourierTransform.FFT(true, 11, data);
-        var bands = new double[Spectrum.Bars];
+        double[] bands = Heights;
         double step = rate / (double)Size;
         for (int b = 0; b < bands.Length; b++)
         {
@@ -105,7 +109,7 @@ internal static class Sound
         long looked = 0;
         while (true)
         {
-            Wake.WaitOne(Asked(ref _volumeAsked) || Asked(ref _musicAsked) ? 80 : 1000);
+            Wake.WaitOne(Asked(ref _volumeAsked) || Asked(ref _musicAsked) ? 150 : 2000);
             try
             {
                 if (!Asked(ref _volumeAsked) && !Asked(ref _musicAsked))
@@ -114,7 +118,7 @@ internal static class Sound
                     continue;
                 }
                 // the user can change the output at any time
-                if (device == null || Environment.TickCount64 - looked > 2000)
+                if (device == null || Environment.TickCount64 - looked > 5000)
                 {
                     looked = Environment.TickCount64;
                     using var all = new MMDeviceEnumerator();
