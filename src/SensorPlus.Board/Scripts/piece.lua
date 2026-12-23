@@ -130,8 +130,10 @@ function Update()
   if titled then
     local top, on = 0, false
     for _, h in ipairs(hottest) do
-      if h[1].there_now then top, on = math.max(top, h[1].now + h[2]), true end
+      if h[1].there_now then top = math.max(top, h[1].now + h[2]) end
     end
+    -- a PC without readable temperatures is not a program that is closed
+    for _, f in ipairs(feeds) do on = on or (f.source == 'sensor' and f.there_now) end
     local hot, title, glow = heat(top), on and host or words.closed:upper(), 255
     for _, w in ipairs(watch) do
       if w.measure:GetValue() > 0 then

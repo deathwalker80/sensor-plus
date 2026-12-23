@@ -244,7 +244,7 @@ public sealed class Painter : IDisposable
         if (s.Hottest.Count > 0)
         {
             hot = p.Heat(s.Hottest.Where(h => f[h.Feed].There).Select(h => f[h.Feed].Value + h.Plus).DefaultIfEmpty(0).Max());
-            title = s.Hottest.Any(h => f[h.Feed].There) ? Demo ? "MY PC" : Environment.MachineName : s.Closed.ToUpperInvariant();
+            title = s.Feeds.Any(x => x.Source == Source.Sensor && f[x.Name].There) ? Demo ? "MY PC" : Environment.MachineName : s.Closed.ToUpperInvariant();
             foreach ((string id, string label) in s.Watch)
             {
                 if (Sensors.GetValueOrDefault(id)?.Alarm == AlarmState.Alarm)
