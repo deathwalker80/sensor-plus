@@ -84,8 +84,8 @@ local function follow(f)
   local there = not f.there or f.there:GetStringValue() ~= ''
   local a = f.now
   -- a change too small to be seen is not worth an animation: every step draws the whole piece again
-  local near = (f.source == 'ram' or f.source == 'share' or f.source == 'drive') and GB / 20 or (f.max - f.min) / 200
-  if not a or calm > 0 or math.abs(v - a) < near then a = v else a = a + (v - a) * .5 end
+  local near = (f.source == 'ram' or f.source == 'share' or f.source == 'drive') and GB / 10 or (f.max - f.min) / 80
+  if not a or calm > 0 or math.abs(v - a) < near then a = v else a = a + (v - a) * .6 end
   f.now = a
   local number
   if f.source == 'sensor' then

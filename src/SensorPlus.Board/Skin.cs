@@ -104,7 +104,7 @@ public static class Skin
         bool music = s.Has<Spectrum>();
         bool script = s.Feeds.Count > 0 || s.Clock;
         // milliseconds between two updates, and how many of them make a second
-        int update = music ? 40 : turning ? 66 : script ? 200 : s.Has<VolumeBar>() ? 200 : s.Has<Graph>() ? 1000 : -1;
+        int update = music ? 40 : turning ? 80 : script ? 200 : s.Has<VolumeBar>() ? 200 : s.Has<Graph>() ? 1000 : -1;
         int second = update <= 0 ? 1 : Math.Max(1, 1000 / update);
         var b = new StringBuilder();
         void Section(string name, params string[] lines)

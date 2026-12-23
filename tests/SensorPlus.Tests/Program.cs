@@ -110,12 +110,12 @@ if (args.Length == 3 && args[0] == "--dashboard")
     return 0;
 }
 
-if (args.Length == 2 && args[0] == "--settings")
+if (args.Length == 4 && args[0] == "--settings")
 {
     // settings with a dashboard on the panel, to weigh the program with it
     using var engine = new Engine(new DemoSource(), new Settings(), args[1]);
     IReadOnlyList<SensorState> all = engine.Tick().Sensors;
-    var board = new Board { Width = 1920, Height = 1080, Taskbar = 48 };
+    var board = new Board { Width = int.Parse(args[2]), Height = int.Parse(args[3]), Taskbar = 48 };
     foreach (Piece p in BoardModels.Make("planet", BoardSensors.For(all), true, board.Width, board.Floor))
     {
         board.Add(p);

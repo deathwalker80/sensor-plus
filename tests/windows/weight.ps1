@@ -21,11 +21,13 @@ function Shot($name) {
     $bmp.Save((Join-Path $Shots "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
 }
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+(New-Object -ComObject Shell.Application).MinimizeAll()
 function Fresh($panel) {
     Remove-Item $settings -Recurse -Force -ErrorAction SilentlyContinue
     if ($panel) {
         New-Item -ItemType Directory -Force $settings | Out-Null
-        & "$Tests\SensorPlus.Tests.exe" --settings "$settings\settings.json"
+        & "$Tests\SensorPlus.Tests.exe" --settings "$settings\settings.json" $screen.Width $screen.Height
     }
 }
 function Weigh($program, $what) {
@@ -42,7 +44,10 @@ foreach ($panel in $false, $true) {
         $p = Start-Process (Get-ChildItem $programs[$name] -Recurse -Filter Sensor-Plus.exe).FullName -ArgumentList "--hidden" -PassThru
         Start-Sleep 30
         Weigh $p "$name, $(if ($panel) { 'with the panel' } else { 'near the clock' })" | Out-Null
-        if ($panel) { Shot "weight-$($programs[$name])" }
+        if ($panel) {
+            Shot "weight-$($programs[$name])"
+            if ([Front]::FindWindowW([NullString]::Value, "Sensor Plus - Panel") -eq [IntPtr]::Zero) { throw "no panel to weigh" }
+        }
         if ($panel -and $name -eq "now") { $program = $p } else { Stop-Process -Id $p.Id -Force; Start-Sleep 2 }
     }
 }
