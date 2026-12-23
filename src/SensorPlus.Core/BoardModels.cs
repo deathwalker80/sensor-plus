@@ -44,6 +44,11 @@ public static class BoardModels
         {
             Resize(p, k);
             (p.X, p.Y) = ((int)Math.Round(p.X * k) + dx, (int)Math.Round(p.Y * k) + dy);
+            if (p.Kind == PieceKind.Planet)
+            {
+                // cut at its foot: it stands on the lower edge also when some room is left
+                p.Y = height - (int)Math.Ceiling(480 * p.Scale / 100.0);
+            }
         }
         return m.List;
     }
@@ -351,8 +356,9 @@ public static class BoardFit
                 int dy = (int)Math.Round(desks ? room - b.Floor * k : (room - b.Floor * k) / 2);
                 foreach (Piece p in pieces)
                 {
+                    bool stands = p.Kind == PieceKind.Planet && Math.Abs(p.Y + sizes[p].H - b.Floor) < 12;
                     BoardModels.Resize(p, k);
-                    (p.X, p.Y) = ((int)Math.Round(p.X * k) + dx, (int)Math.Round(p.Y * k) + dy);
+                    (p.X, p.Y) = ((int)Math.Round(p.X * k) + dx, stands ? room - (int)Math.Ceiling(480 * p.Scale / 100.0) : (int)Math.Round(p.Y * k) + dy);
                 }
             }
         }

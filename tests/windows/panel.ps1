@@ -30,7 +30,7 @@ function Shot($name) {
     $bmp.Save((Join-Path $Shots "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
 }
-function Panel { [Win]::FindWindowW($null, "Sensor Plus - Panel") }
+function Panel { [Win]::FindWindowW([NullString]::Value, "Sensor Plus - Panel") }
 function Find($name) {
     $by = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
     $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $by)
@@ -95,7 +95,7 @@ Shot "panel-4-hidden"
 Start-Process $exe
 Start-Sleep 5
 $program.Refresh()
-$window = [System.Windows.Automation.AutomationElement]::FromHandle([Win]::FindWindowW($null, "Sensor Plus"))
+$window = [System.Windows.Automation.AutomationElement]::FromHandle([Win]::FindWindowW([NullString]::Value, "Sensor Plus"))
 
 Press "Rainmeter"
 Shot "panel-5-no-rainmeter"

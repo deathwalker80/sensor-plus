@@ -94,7 +94,7 @@ Never below 25%. Other programs that drive the fans must be closed.
 
 ## Build
 
-`./build.sh` on Linux or WSL (`dotnet-sdk-10.0`, `gcc-mingw-w64`, `wixl`, `zip`) makes the program, the plugin, the
+`./build.sh` on Linux or WSL (`dotnet-sdk-10.0`, `gcc-mingw-w64`, `wixl`, `msitools`, `zip`) makes the program, the plugin, the
 installer and the zip. `tools/Shots` draws every page at the size of common
 screens and looks for cut texts; `tests/plugin` runs the plugin's code on Linux against a block written by the tests.
 
