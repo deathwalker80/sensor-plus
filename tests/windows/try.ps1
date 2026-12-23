@@ -64,7 +64,8 @@ Start-Sleep -Seconds 3
 
 # from the first public version to this one
 $old = Join-Path $env:TEMP "Sensor-Plus-0.1.0.msi"
-Invoke-WebRequest "https://github.com/deathwalker80/sensor-plus/releases/download/v0.1.0/Sensor-Plus-0.1.0.msi" -OutFile $old -UseBasicParsing
+curl.exe -sSfL --retry 5 --retry-all-errors -o $old "https://github.com/deathwalker80/sensor-plus/releases/download/v0.1.0/Sensor-Plus-0.1.0.msi"
+if ($LASTEXITCODE -ne 0) { throw "0.1.0 not downloaded" }
 Msi "/i `"$old`"" "install-old"
 Check "0.1.0 installed" ((Installed).DisplayVersion -eq "0.1.0")
 Msi "/i `"$msi`"" "install"
