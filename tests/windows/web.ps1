@@ -56,7 +56,7 @@ Start-Sleep 20
 $program.Refresh()
 $window = [System.Windows.Automation.AutomationElement]::FromHandle($program.MainWindowHandle)
 $own = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -match '^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.' } | Select-Object -First 1).IPAddress
-Check "off until it is asked for" ((Ask "http://localhost:8085/") -eq 0 -and (Rule).Count -eq 0)
+Check "off until it is asked for" ((Ask "http://localhost:8085/") -eq 0 -and @(Rule).Count -eq 0)
 
 Press "Settings"
 Press "Show it in a web page of the local network"
@@ -69,7 +69,7 @@ Check "it tells about this PC" ($h.pc -eq $env:COMPUTERNAME -and $h.memory.perce
 Check "no serial numbers of the disks" (-not (Get-CimInstance Win32_DiskDrive | Where-Object { $_.SerialNumber -and (Answer).Contains($_.SerialNumber.Trim()) }))
 Check "a name of the internet is refused" ((Ask "http://localhost:8085/api/health" @("-H", "Host: evil.example")) -ge 400)
 Check "nothing can be sent" ((Ask "http://localhost:8085/api/health" @("-X", "POST", "-d", "x")) -eq 405)
-$rule = Rule
+$rule = @(Rule)
 $filter = $rule[0] | Get-NetFirewallAddressFilter
 Write-Host "      firewall: $($rule[0].Profile), $(($rule[0] | Get-NetFirewallPortFilter).LocalPort), $($filter.RemoteAddress -join ' ')"
 Check "one opening, for private networks only" ($rule.Count -eq 1 -and "$($rule[0].Profile)" -match "Domain" -and "$($rule[0].Profile)" -match "Private" -and "$($rule[0].Profile)" -notmatch "Public|Any" -and ($rule[0] | Get-NetFirewallPortFilter).LocalPort -eq "8085" -and @($filter.RemoteAddress) -notcontains "Any")
@@ -88,7 +88,7 @@ $alone = Weigh 40 { param($s) Start-Sleep $s }
 $seen = Weigh 40 { param($s) for ($i = 0; $i -lt $s; $i += 3) { [void](Ask "http://localhost:8085/api/health"); Start-Sleep -Milliseconds 2900 } }
 $program.Refresh()
 Write-Host ("      processor, % of one core: {0:N2} nobody looks, {1:N2} a page open; {2:N0} MB" -f $alone, $seen, ($program.PrivateMemorySize64 / 1MB))
-Check "it is there again after a restart, with one opening" ((Ask "http://localhost:8085/") -eq 200 -and (Rule).Count -eq 1)
+Check "it is there again after a restart, with one opening" ((Ask "http://localhost:8085/") -eq 200 -and @(Rule).Count -eq 1)
 Check "light" ($alone -lt 3 -and $seen -lt 4)
 
 # turned off from the window
@@ -100,7 +100,7 @@ $program.Refresh()
 $window = [System.Windows.Automation.AutomationElement]::FromHandle($program.MainWindowHandle)
 Press "Settings"
 Press "Show it in a web page of the local network"
-Check "turned off: nobody answers and the opening is gone" ((Ask "http://localhost:8085/") -eq 0 -and (Rule).Count -eq 0)
+Check "turned off: nobody answers and the opening is gone" ((Ask "http://localhost:8085/") -eq 0 -and @(Rule).Count -eq 0)
 Check "still open" (-not $program.HasExited -and -not (Test-Path "$settings\crash.log"))
 Stop-Process -Id $program.Id -Force
 $global:LASTEXITCODE = 0
