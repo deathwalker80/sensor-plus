@@ -308,7 +308,8 @@ public sealed class WebMonitor : IDisposable
 
     /// <summary>
     /// The alarms of the last week, newest first, each with its end. One can have no end written, when the program was closed or the PC
-    /// turned off meanwhile: whether it is still there is asked to the program, not to the file. Now: what the sensor says at this moment.
+    /// turned off meanwhile: whether it is still there is asked to the program, not to the file. Now: what the
+    /// sensor says at this moment, when it is within its limits.
     /// </summary>
     private object Past(Snapshot? s)
     {
@@ -337,7 +338,7 @@ public sealed class WebMonitor : IDisposable
                     a.Unit,
                     a.Limit,
                     a.TooLow,
-                    Now = s?.Sensors.FirstOrDefault(x => x.Raw.Id == a.Id)?.Value,
+                    Now = s?.Sensors.FirstOrDefault(x => x.Raw.Id == a.Id && x.Alarm != AlarmState.Alarm)?.Value,
                 });
             }
             return list.Take(8);
