@@ -870,6 +870,16 @@ string[] cfg =
     Check("Rainmeter: the bars are measured only when the script asks", ini.Contains("Group=SensorPlus") && ini.Contains("music.lua") && ini.Split("Group=Audio").Length == Spectrum.Bars + 2);
 }
 
+{
+    static bool Shut(double?[] fans, double?[] outputs, double?[] probes) => ShutChip.Is(fans.Select(v => (SensorKind.Fan, v))
+        .Concat(outputs.Select(v => (SensorKind.Control, v))).Concat(probes.Select(v => (SensorKind.Temperature, v))));
+    // the two states of the same NCT6701D, one minute apart
+    Check("fan chip: shut is recognized", Shut([0, 0, 0, 0, 0, 0, 0], [100, 100, 100, 100, 100, 100, 100], [-1, -1]));
+    Check("fan chip: open is left alone", !Shut([697, 1302, 0, 0, 0, 4673, 0], [31, 42, 60, 60, 60, 100, 60], [26, null]));
+    Check("fan chip: fans that stand still are not a shut chip", !Shut([0, 0], [0, 30], [35]) && !Shut([0, 0], [100, 100], [35]) && !Shut([], [], [-1]));
+    Check("fan chip: tried at once, then less and less often", ShutChip.Wait(0) == 0 && ShutChip.Wait(1) == 5 && ShutChip.Wait(3) == 20 && ShutChip.Wait(40) == 300);
+}
+
 Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "all passed" : failed + " failed");
 return failed;

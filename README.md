@@ -5,7 +5,7 @@ SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWal
 
 It also has a dashboard of its own, for the desktop or for a small screen of any size, with an editor.
 
-**Status: 0.1.2. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+**Status: 0.1.3. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Fan control is off until you turn it on, and has not been tried on
 a real motherboard yet. The dashboard and the setup of Rainmeter were tried on a test Windows with one screen; the comparison with

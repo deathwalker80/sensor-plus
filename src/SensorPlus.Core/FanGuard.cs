@@ -200,6 +200,7 @@ public sealed class FanGuard(IFanPort port, TextReader input, TextWriter output,
 public sealed class LhmFanPort : IFanPort
 {
     private readonly Dictionary<string, IControl> _controls = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<IHardware> _chips = [];
 
     public void Open()
     {
@@ -208,6 +209,10 @@ public sealed class LhmFanPort : IFanPort
         foreach (IHardware h in computer.Hardware.SelectMany(h => h.SubHardware.Prepend(h)))
         {
             h.Update();
+            if (h.HardwareType == HardwareType.SuperIO)
+            {
+                _chips.Add(h);
+            }
             foreach (ISensor s in h.Sensors.Where(s => s is { SensorType: SensorType.Control, Control: not null }))
             {
                 _controls[s.Identifier.ToString()] = s.Control;
@@ -235,10 +240,26 @@ public sealed class LhmFanPort : IFanPort
     }
 
     /// <summary>
+    /// A write into a shut chip is lost without a word. Starting another copy of the motherboard opens it for this one too, which
+    /// must stay as it is: only it knows the mode the BIOS had. The copy is not closed, and never touches the fans.
+    /// </summary>
+    private void Unshut()
+    {
+        foreach (IHardware h in _chips)
+        {
+            h.Update();
+        }
+        if (_chips.Any(LhmSource.IsShut))
+        {
+            new Computer { IsMotherboardEnabled = true }.Open();
+        }
+    }
+
+    /// <summary>
     /// The library waits 10 ms for its turn on the bus shared with every monitoring program, then gives up without saying so.
     /// With the turn already taken here (Windows lets the same thread take it again) the write cannot be skipped.
     /// </summary>
-    private static void Locked(Action write)
+    private void Locked(Action write)
     {
         using var bus = new Mutex(false, @"Global\Access_ISABUS.HTP.Method");
         bool mine = false;
@@ -252,6 +273,7 @@ public sealed class LhmFanPort : IFanPort
         }
         try
         {
+            Unshut();
             write();
         }
         finally

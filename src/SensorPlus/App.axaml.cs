@@ -28,7 +28,7 @@ public sealed class App : Application
         L.English = settings.Language is { } lang
             ? lang == "en"
             : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "it";
-        var engine = new Engine(new LhmSource(settings.RamModules), settings, Settings.DefaultPath);
+        var engine = new Engine(new LhmSource(settings.RamModules, Path.Combine(Path.GetDirectoryName(Settings.DefaultPath)!, "motherboard.log")), settings, Settings.DefaultPath);
         var updater = new Updater(settings);
         var keeper = new Keeper(engine);
         var window = new MainWindow(engine, settings, updater, keeper);

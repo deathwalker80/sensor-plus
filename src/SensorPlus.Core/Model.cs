@@ -163,6 +163,9 @@ public interface ISensorSource : IDisposable
 
     IReadOnlyList<Reading> Read(Pace pace);
 
+    /// <summary>The chip of the fans does not answer.</summary>
+    bool Shut => false;
+
     /// <summary>What reading each part costs.</summary>
     IReadOnlyList<PartCost> Costs => [];
 

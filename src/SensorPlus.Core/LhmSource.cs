@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 namespace SensorPlus.Core;
 
 /// <summary>Reads the hardware through LibreHardwareMonitor (MPL-2.0). No control is ever set from here: see FanGuard.</summary>
-public sealed class LhmSource(bool ramModules) : ISensorSource
+public sealed class LhmSource(bool ramModules, string? diary = null) : ISensorSource
 {
     /// <summary>One piece of hardware of the PC, with what is known of its sensors so that a reading only looks at the values.</summary>
     private sealed class Part
@@ -24,10 +24,19 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         public long Asked;
         public double Cost;
         public double Pause;
+
+        /// <summary>The chip of the fans, when it answers nothing that is true.</summary>
+        public IHardware? Shut;
     }
 
     private Computer? _computer;
     private List<Part> _parts = [];
+    private int _failures;
+    private long _triedAt;
+    private int _told;
+
+    /// <summary>The chip of the fans is shut, and opening it again has not helped so far.</summary>
+    public bool Shut { get; private set; }
 
     public bool DriverReady { get; private set; }
 
@@ -81,6 +90,7 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         {
             Ask(p);
         }
+        Reopen(computer);
         var list = new List<Reading>(_parts.Sum(p => p.Readings.Count));
         foreach (Part p in _parts)
         {
@@ -88,6 +98,63 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
         }
         Disks = _parts.Select(p => p.State).OfType<DiskState>().ToList();
         return list;
+    }
+
+    /// <summary>
+    /// A chip found shut is opened by starting the motherboard again, as at the start of the program, and read again before
+    /// anything is shown: neither the zeros nor their alarms are ever seen. Nothing is written to the fans: this process never
+    /// changes them, so closing the motherboard has nothing to put back.
+    /// </summary>
+    private void Reopen(Computer computer)
+    {
+        if (!_parts.Any(p => p.Shut != null))
+        {
+            if (_failures > 0 || Shut)
+            {
+                (_failures, Shut) = (0, false);
+            }
+            return;
+        }
+        long now = Environment.TickCount64;
+        // at once; but if something shuts it again and again, not at every reading
+        if (_triedAt != 0 && (now - _triedAt) / 1000.0 < Math.Max(10, ShutChip.Wait(_failures)))
+        {
+            return;
+        }
+        _triedAt = now;
+        string name = _parts.First(p => p.Shut != null).Shut!.Name;
+        computer.IsMotherboardEnabled = false;
+        computer.IsMotherboardEnabled = true;
+        Follow(computer.Hardware);
+        foreach (Part p in _parts.Where(p => p.Asked == 0))
+        {
+            Ask(p);
+        }
+        Shut = _parts.Any(p => p.Shut != null);
+        _failures = Shut ? _failures + 1 : 0;
+        Tell(name + (Shut ? ": shut, opening it again did not help (" + _failures + ")" : ": found shut, opened again, readings are back"));
+    }
+
+    /// <summary>A line in a file, to know how often it happens. Not more than a few for each run.</summary>
+    private void Tell(string what)
+    {
+        if (diary == null || _told++ >= 50)
+        {
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(diary)!);
+            if (File.Exists(diary) && new FileInfo(diary).Length > 100_000)
+            {
+                File.Delete(diary);
+            }
+            File.AppendAllText(diary, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "  " + what + Environment.NewLine);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // only a note
+        }
     }
 
     /// <summary>Hardware can come and go: a USB disk.</summary>
@@ -171,9 +238,10 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
             p.Readings.Clear();
             Collect(p, p.Hardware, p.DiskId);
         }
+        p.Shut = p.Class == HardwareClass.Motherboard && DriverReady ? ShutOne(p.Hardware) : null;
         for (int i = 0; i < p.Sensors.Count; i++)
         {
-            double? value = p.Sensors[i].Value is { } v && float.IsFinite(v) ? v : null;
+            double? value = !ReferenceEquals(p.Sensors[i].Hardware, p.Shut) && p.Sensors[i].Value is { } v && float.IsFinite(v) ? v : null;
             Reading r = p.Readings[i];
             if (!Believable(p.Class, r.Kind, value))
             {
@@ -185,6 +253,11 @@ public sealed class LhmSource(bool ramModules) : ISensorSource
             }
         }
     }
+
+    private static IHardware? ShutOne(IHardware board) => board.SubHardware.FirstOrDefault(IsShut);
+
+    internal static bool IsShut(IHardware h) =>
+        h.HardwareType == HardwareType.SuperIO && ShutChip.Is(h.Sensors.Select(s => (KindOf(s.SensorType).Item1, (double?)s.Value)));
 
     private static void Update(IHardware h)
     {

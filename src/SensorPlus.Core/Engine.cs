@@ -18,6 +18,9 @@ public sealed record Snapshot(IReadOnlyList<SensorState> Sensors, DateTime Time,
     /// <summary>Seconds to the next reading.</summary>
     public double Pause { get; init; } = 1;
 
+    /// <summary>The chip of the fans does not answer: its sensors have no value.</summary>
+    public bool Shut { get; init; }
+
     /// <summary>Read slowly, because a game runs.</summary>
     public bool Playing { get; init; }
 }
@@ -152,9 +155,9 @@ public sealed class Engine : IDisposable
             {
                 Updated?.Invoke(new Snapshot([], DateTime.Now, BlockState.Failed, BlockState.Failed, e.Message));
             }
-            // the time of the reading itself is part of the pause: one a second is really one a second
             // behind the threads of the game, unless the fans wait for this one
             Thread.CurrentThread.Priority = _playing && !_settings.FanControl ? ThreadPriority.Lowest : ThreadPriority.Normal;
+            // the time of the reading itself is part of the pause: one a second is really one a second
             TimeSpan rest = TimeSpan.FromSeconds(pause) - System.Diagnostics.Stopwatch.GetElapsedTime(begun);
             _wake.WaitOne(rest > TimeSpan.FromMilliseconds(50) ? rest : TimeSpan.FromMilliseconds(50));
         }
@@ -193,7 +196,7 @@ public sealed class Engine : IDisposable
             BlockState pl = Publish(ref _plugin, _settings.PluginBlock, PluginLayout.MapName, PluginLayout.Size,
                 PluginLayout.SequenceAt, () => (_writer.Build(states, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), _writer.Length));
             pace = Now();
-            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady) { Disks = _source.Disks, Pause = pace.Pause, Playing = pace.Playing };
+            snapshot = new Snapshot(states, DateTime.Now, sf, pl, problem, _source.DriverReady) { Disks = _source.Disks, Pause = pace.Pause, Playing = pace.Playing, Shut = _source.Shut };
         }
         Updated?.Invoke(snapshot);
         return snapshot;

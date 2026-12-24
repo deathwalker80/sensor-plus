@@ -326,9 +326,10 @@ public sealed class MainWindow : Window
     private void State(Snapshot s)
     {
         int n = s.Sensors.Count(x => x.Value.HasValue);
-        Put(0, s.Problem != null ? Look.Bad : n > 0 ? Look.Good : Look.Warn,
+        Put(0, s.Problem != null ? Look.Bad : n > 0 && !s.Shut ? Look.Good : Look.Warn,
             s.Problem ?? L.T($"{n} sensori letti", $"{n} sensors read")
-                + (s.Playing ? L.T($", ogni {s.Pause:0} secondi durante il gioco", $", every {s.Pause:0} seconds while a game runs") : ""));
+                + (s.Playing ? L.T($", ogni {s.Pause:0} secondi durante il gioco", $", every {s.Pause:0} seconds while a game runs") : "")
+                + (s.Shut ? L.T(", il chip delle ventole non risponde: riprovo", ", the fan chip does not answer: trying again") : ""));
         Put(1, Colour(s.SpeedFan), "SpeedFan: " + Words(s.SpeedFan, true));
         Put(2, Colour(s.Plugin), "Plugin: " + Words(s.Plugin, false));
 
