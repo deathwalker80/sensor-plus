@@ -110,6 +110,25 @@ if (args.Length == 3 && args[0] == "--dashboard")
     return 0;
 }
 
+if (args.Length == 1 && args[0] == "--reopen")
+{
+    // what the program does when it finds the fan chip shut, on the library itself: a new motherboard, the rest untouched
+    var c = new LibreHardwareMonitor.Hardware.Computer { IsMotherboardEnabled = true, IsStorageEnabled = true, IsMemoryEnabled = true, IsCpuEnabled = true };
+    c.Open();
+    var before = c.Hardware.ToList();
+    bool Board(LibreHardwareMonitor.Hardware.IHardware h) => h.HardwareType == LibreHardwareMonitor.Hardware.HardwareType.Motherboard;
+    long begun = System.Diagnostics.Stopwatch.GetTimestamp();
+    c.IsMotherboardEnabled = false;
+    bool gone = !c.Hardware.Any(Board);
+    c.IsMotherboardEnabled = true;
+    double ms = System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalMilliseconds;
+    var after = c.Hardware.ToList();
+    bool good = before.Count(Board) == 1 && gone && after.Count(Board) == 1 && !ReferenceEquals(before.First(Board), after.First(Board))
+        && after.Count == before.Count && after.Where(h => !Board(h)).All(before.Contains);
+    c.Close();
+    Console.WriteLine($"{(good ? "ok   " : "FAIL ")} the motherboard is opened again by itself, {after.Count - 1} other parts untouched, {ms:0} ms");
+    return good ? 0 : 1;
+}
 if (args.Length == 4 && args[0] == "--settings")
 {
     // settings with a dashboard on the panel, to weigh the program with it

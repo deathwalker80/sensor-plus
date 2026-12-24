@@ -52,6 +52,9 @@ foreach ($panel in $false, $true) {
     }
 }
 
+& "$Tests\SensorPlus.Tests.exe" --reopen
+if ($LASTEXITCODE -ne 0) { throw "the motherboard was not opened again" }
+
 # a second start brings the window of the first
 Start-Process (Get-ChildItem weight-new -Recurse -Filter Sensor-Plus.exe).FullName
 Start-Sleep 5
