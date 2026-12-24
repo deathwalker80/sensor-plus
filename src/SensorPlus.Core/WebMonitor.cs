@@ -302,15 +302,45 @@ public sealed class WebMonitor : IDisposable
             t?.Health.Temperatures,
             t?.Health.Fans,
             t?.Health.Disks,
-            Alarms = Past(),
+            Alarms = Past(t?.Snapshot),
         }, Json);
     }
 
-    private object Past()
+    /// <summary>
+    /// The alarms of the last week, newest first, each with its end. One can have no end written, when the program was closed or the PC
+    /// turned off meanwhile: whether it is still there is asked to the program, not to the file. Now: what the sensor says at this moment.
+    /// </summary>
+    private object Past(Snapshot? s)
     {
         try
         {
-            return _history.Alarms(12).Select(a => new { Time = new DateTimeOffset(a.Time), a.Begins, a.Name, a.Value, a.Unit, a.Limit, a.TooLow }).ToList();
+            HashSet<string> active = _alarms().Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var ends = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            var list = new List<object>();
+            foreach (AlarmEvent a in _history.Alarms(60).Where(a => a.Time > DateTime.Now.AddDays(-7)))
+            {
+                if (!a.Begins)
+                {
+                    ends[a.Id] = a.Time;
+                    continue;
+                }
+                bool ended = ends.Remove(a.Id, out DateTime end);
+                // only the newest one of a sensor can still be there
+                bool still = active.Remove(a.Id) && !ended;
+                list.Add(new
+                {
+                    Time = new DateTimeOffset(a.Time),
+                    Ended = ended ? new DateTimeOffset(end) : (DateTimeOffset?)null,
+                    Active = still,
+                    a.Name,
+                    a.Value,
+                    a.Unit,
+                    a.Limit,
+                    a.TooLow,
+                    Now = s?.Sensors.FirstOrDefault(x => x.Raw.Id == a.Id)?.Value,
+                });
+            }
+            return list.Take(8);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

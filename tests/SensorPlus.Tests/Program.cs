@@ -949,6 +949,16 @@ string[] cfg =
         && now.GetProperty("disks").GetArrayLength() == 6 && now.GetProperty("findings")[0].GetProperty("code").GetString() == "disk-caution" && now.GetProperty("version").GetString() == "1.2.3");
     Check("web: sensors and history", Get("api/sensors").GetProperty("sensors").GetArrayLength() > 50 && Get("api/history?hours=24").GetProperty("series").GetProperty("cpu").GetArrayLength() == 1
         && Get("api/history?hours=9999999").GetProperty("hours").GetInt32() == 3);
+    // as on a real PC: an alarm cut short by turning the PC off, and one that ended
+    AlarmEvent Pump(int minutes, bool begins, string id, double value) => new(DateTime.Now.AddMinutes(-minutes), begins, id, "Pump", SensorKind.Fan, "RPM", value, 500, true);
+    string fan = last.Sensors.First(s => s.Raw.Kind == SensorKind.Fan && s.Value > 0).Raw.Id;
+    history.Write(Pump(60 * 24 * 9, true, fan, 0));
+    history.Write(Pump(90, true, fan, 0));
+    history.Write(Pump(50, true, "/other", 0));
+    history.Write(Pump(40, false, "/other", 900));
+    System.Text.Json.JsonElement past = Get("api/health").GetProperty("alarms");
+    Check("web: old alarms are told as over, with what is read now", past.GetArrayLength() == 2 && past.EnumerateArray().All(a => !a.GetProperty("active").GetBoolean())
+        && past[0].TryGetProperty("ended", out _) && !past[1].TryGetProperty("ended", out _) && past[1].GetProperty("now").GetDouble() > 0);
     Check("web: nothing else, and nothing to change", (int)http.GetAsync("../settings.json").Result.StatusCode == 404 && (int)http.PostAsync("api/health", new StringContent("x")).Result.StatusCode == 405);
     using var stranger = new HttpRequestMessage(HttpMethod.Get, "api/health");
     stranger.Headers.Host = "evil.example";

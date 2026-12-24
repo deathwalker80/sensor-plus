@@ -68,6 +68,7 @@ dd { white-space: nowrap; }
 .list { display: grid; gap: 10px; }
 .item { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; }
 .item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wide { grid-column: 1 / -1; font-size: 13px; }
 .mark { color: var(--now); font-weight: 600; }
 .disk { padding-bottom: 10px; border-bottom: 1px solid var(--edge); }
 .disk:last-child { padding-bottom: 0; border: 0; }
@@ -265,9 +266,11 @@ function show(h) {
   $("cool").replaceChildren(...cool);
   $("alarms").replaceChildren(...((h.alarms || []).length ? h.alarms.map(a => {
     const d = new Date(a.time);
-    return el("div", "item", el("span", "", a.name), el("span", "num mark " + (a.begins ? "alarm" : "good"), a.begins ? amount(a.value, a.unit) : L("rientrato", "over")),
-      el("span", "dim num", `${day(d)} ${clock(d)}` + (a.begins ? " · " + (a.tooLow ? L("minimo ", "minimum ") : L("soglia ", "limit ")) + amount(a.limit, a.unit) : "")));
-  }) : [el("span", "dim", L("Nessun allarme registrato", "No alarm on record"))]));
+    return el("div", "item", el("span", "", a.name), el("span", "num mark " + (a.active ? "alarm" : "good"), a.active ? L("in corso", "going on") : L("finito", "over")),
+      el("span", "dim num wide", `${day(d)} ${clock(d)}` + (a.ended ? " - " + clock(new Date(a.ended)) : "") + " · " + L("segnava ", "it read ") + amount(a.value, a.unit)
+        + (a.tooLow ? L(", minimo ", ", minimum ") : L(", soglia ", ", limit ")) + amount(a.limit, a.unit)),
+      a.now == null ? null : el("span", "num wide", L("adesso ", "now ") + amount(a.now, a.unit)));
+  }) : [el("span", "dim", L("Nessun allarme negli ultimi 7 giorni", "No alarm in the last 7 days"))]));
   $("foot").textContent = `Sensor Plus ${h.version} · ${h.windows}`;
 }
 
@@ -359,7 +362,7 @@ async function turn() {
 $("t-past").textContent = L("Temperature nel tempo", "Temperatures over time");
 $("t-disks").textContent = L("Dischi", "Disks");
 $("t-cool").textContent = L("Ventole e scheda madre", "Fans and motherboard");
-$("t-alarms").textContent = L("Ultimi allarmi", "Last alarms");
+$("t-alarms").textContent = L("Allarmi degli ultimi 7 giorni", "Alarms of the last 7 days");
 $("nopast").textContent = L("Lo storico si riempie da solo, un punto al minuto.", "The history fills by itself, a point a minute.");
 for (const [n, label] of [[3, L("3 ore", "3 hours")], [24, L("24 ore", "24 hours")], [168, L("7 giorni", "7 days")]]) {
   const b = el("button", "", label);
