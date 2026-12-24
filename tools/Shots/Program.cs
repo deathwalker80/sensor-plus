@@ -11,6 +11,32 @@ using SensorPlus.UI;
 
 // Shots FOLDER [speedfansens.cfg]: every page at the size and scale of common screens, plus a check for cut texts.
 string dir = Path.GetFullPath(args[0]);
+if (args.Length == 3 && args[0] == "--web")
+{
+    // the page with invented values, until Enter: --web PORT good|bad
+    string web = Path.Combine(Path.GetTempPath(), "sp-web-" + args[2]);
+    if (Directory.Exists(web))
+    {
+        Directory.Delete(web, true);
+    }
+    Past(web);
+    var values = new DemoSource { Healthy = args[2] == "good" };
+    var demo = new Engine(values, new Settings { Web = true, WebPort = int.Parse(args[1]), IntervalSeconds = 1 }, Path.Combine(web, "settings.json"));
+    var watch = new Keeper(demo, web);
+    using var monitor = new WebMonitor(demo, watch.History, () => watch.Active, AppInfo.Version)
+    {
+        Pc = "DEATHCODING",
+        Windows = "Windows 11, 26100",
+        Memory = () => new HealthMemory(21.4 * (1L << 30), 63.1 * (1L << 30), 33.9),
+    };
+    monitor.Follow();
+    Console.WriteLine(monitor.Problem ?? "ready");
+    demo.Start();
+    Thread.Sleep(8000);
+    values.PumpStopped = args[2] == "bad";
+    Console.ReadLine();
+    return 0;
+}
 Directory.CreateDirectory(dir);
 AppBuilder.Configure<App>().UseSkia().WithInterFont()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
@@ -110,6 +136,10 @@ foreach ((string name, int w, int h) in screens)
             Turn(1);
         }
         Shot("3-settings");
+        CheckBox network = window.GetVisualDescendants().OfType<CheckBox>().First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("web") == true));
+        network.IsChecked = true;
+        Turn(1);
+        Shot("3-settings-web");
         window.Go(4);
         ((RainmeterPage)Page(4)).Tab(1);
         Turn(1);

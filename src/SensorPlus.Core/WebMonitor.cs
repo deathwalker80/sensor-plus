@@ -1,0 +1,383 @@
+using System.Globalization;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace SensorPlus.Core;
+
+/// <summary>
+/// The health of the PC for a browser of the same network: a page at "/", and the same data for programs at "/api/health",
+/// "/api/sensors" and "/api/history?hours=3|24|168". It only answers questions: nothing can be changed from there. It works from the
+/// last reading made for the program, so looking at the page costs the PC no reading of its own.
+/// </summary>
+public sealed class WebMonitor : IDisposable
+{
+    public const int DefaultPort = 8085;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new Short() },
+    };
+
+    /// <summary>Two decimals: the rest is noise.</summary>
+    private sealed class Short : JsonConverter<double>
+    {
+        public override double Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) => reader.GetDouble();
+
+        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+        {
+            if (double.IsFinite(value))
+            {
+                writer.WriteNumberValue(Math.Round(value, 2));
+            }
+            else
+            {
+                writer.WriteNullValue();
+            }
+        }
+    }
+
+    private static readonly int[] Spans = [3, 24, 168];
+
+    private readonly Engine _engine;
+    private readonly HistoryStore _history;
+    private readonly Func<IReadOnlyList<AlarmEvent>> _alarms;
+    private readonly string _version;
+    private readonly HealthWatch _watch = new();
+    private readonly WebGate _gate = new();
+    private readonly SemaphoreSlim _busy = new(8);
+    private readonly object _lock = new();
+    private readonly object _past = new();
+    private readonly Dictionary<int, (long Minute, byte[] Body)> _read = [];
+    private readonly byte[] _page;
+    private readonly string _policy;
+    private HttpListener? _listener;
+    private int _port;
+    private volatile Told? _told;
+    private IReadOnlyList<IPAddress> _own = [];
+    private long _ownAt;
+
+    private sealed record Told(Snapshot Snapshot, Health Health);
+
+    /// <summary>Changed by the preview tool only.</summary>
+    public string Pc { get; init; } = Environment.MachineName;
+    public string Windows { get; init; } = Name();
+    public Func<HealthMemory?> Memory { get; init; } = HealthWatch.Memory;
+
+    // Windows 11 still calls itself 10
+    private static string Name() => OperatingSystem.IsWindows()
+        ? (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "Windows 11" : "Windows 10") + ", " + Environment.OSVersion.Version.Build.ToString(CultureInfo.InvariantCulture)
+        : System.Runtime.InteropServices.RuntimeInformation.OSDescription;
+
+    /// <summary>Why it does not answer, when it should.</summary>
+    public string? Problem { get; private set; }
+
+    public bool Running => _listener != null;
+
+    /// <summary>When somebody last looked, and from where.</summary>
+    public (DateTime Time, string From)? Visited { get; private set; }
+
+    public WebMonitor(Engine engine, HistoryStore history, Func<IReadOnlyList<AlarmEvent>> alarms, string version)
+    {
+        (_engine, _history, _alarms, _version) = (engine, history, alarms, version);
+        using Stream s = typeof(WebMonitor).Assembly.GetManifestResourceStream("monitor.html")!;
+        using var r = new StreamReader(s, Encoding.UTF8);
+        string page = r.ReadToEnd().ReplaceLineEndings("\n");
+        _page = Encoding.UTF8.GetBytes(page);
+        int from = page.IndexOf("<script>", StringComparison.Ordinal) + 8;
+        string script = page[from..page.IndexOf("</script>", StringComparison.Ordinal)];
+        _policy = "default-src 'none'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; script-src 'sha256-"
+            + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script))) + "'";
+    }
+
+    /// <summary>At the start, and when the settings change. Not from the UI thread.</summary>
+    public void Follow()
+    {
+        lock (_lock)
+        {
+            (bool on, int port) = _engine.Ask(s => (s.Web, s.WebPort));
+            if (on && _listener != null && _port == port)
+            {
+                return;
+            }
+            Stop();
+            Problem = null;
+            if (!on)
+            {
+                return;
+            }
+            try
+            {
+                var l = new HttpListener { IgnoreWriteExceptions = true, AuthenticationSchemes = AuthenticationSchemes.Anonymous };
+                l.Prefixes.Add($"http://+:{port}/");
+                l.Start();
+                (_listener, _port) = (l, port);
+            }
+            catch (Exception e) when (e is HttpListenerException or PlatformNotSupportedException)
+            {
+                Problem = e.Message;
+                return;
+            }
+            _engine.Updated += Look;
+            _ = Serve(_listener);
+        }
+    }
+
+    private void Stop()
+    {
+        if (_listener == null)
+        {
+            return;
+        }
+        _engine.Updated -= Look;
+        _listener.Close();
+        (_listener, _told) = (null, null);
+    }
+
+    private void Look(Snapshot s) => _told = new Told(s, _watch.Look(s, _alarms(), Memory()));
+
+    private async Task Serve(HttpListener l)
+    {
+        while (l.IsListening)
+        {
+            HttpListenerContext c;
+            try
+            {
+                c = await l.GetContextAsync().ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+            {
+                if (!l.IsListening)
+                {
+                    return;
+                }
+                await Task.Delay(200).ConfigureAwait(false);
+                continue;
+            }
+            await _busy.WaitAsync().ConfigureAwait(false);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    Answer(c);
+                }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    // the browser left, or a file could not be read: the program goes on
+                    try
+                    {
+                        c.Response.Abort();
+                    }
+                    catch (Exception x) when (x is ObjectDisposedException or HttpListenerException or InvalidOperationException)
+                    {
+                        // already gone
+                    }
+                }
+                finally
+                {
+                    _busy.Release();
+                }
+            });
+        }
+    }
+
+    private void Answer(HttpListenerContext c)
+    {
+        HttpListenerRequest q = c.Request;
+        IPAddress from = q.RemoteEndPoint.Address;
+        if (!Near(from) || !WebGate.IsOurs(q.Headers["Host"], Environment.MachineName, Domain()))
+        {
+            Send(c, 403, "text/plain; charset=utf-8", "Only for the private network."u8.ToArray());
+            return;
+        }
+        if (q.HttpMethod is not ("GET" or "HEAD"))
+        {
+            c.Response.AddHeader("Allow", "GET, HEAD");
+            Send(c, 405, "text/plain; charset=utf-8", "Read only."u8.ToArray());
+            return;
+        }
+        int gate = _gate.Ask(_engine.Ask(s => s.WebPassword), q.Headers["Authorization"], from);
+        if (gate != 200)
+        {
+            if (gate == 401)
+            {
+                c.Response.AddHeader("WWW-Authenticate", "Basic realm=\"Sensor Plus\", charset=\"UTF-8\"");
+            }
+            Send(c, gate, "text/plain; charset=utf-8", gate == 401 ? "Password needed."u8.ToArray() : "Too many wrong passwords: wait five minutes."u8.ToArray());
+            return;
+        }
+        Visited = (DateTime.Now, (from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from).ToString());
+        switch (q.Url?.AbsolutePath)
+        {
+            case "/":
+                c.Response.AddHeader("Content-Security-Policy", _policy);
+                Send(c, 200, "text/html; charset=utf-8", _page);
+                break;
+            case "/api/health":
+                Send(c, 200, Data, Health());
+                break;
+            case "/api/sensors":
+                Send(c, 200, Data, Sensors());
+                break;
+            case "/api/history":
+                int hours = int.TryParse(q.QueryString["hours"], NumberStyles.None, CultureInfo.InvariantCulture, out int h) && Spans.Contains(h) ? h : Spans[0];
+                Send(c, 200, Data, History(hours));
+                break;
+            default:
+                Send(c, 404, "text/plain; charset=utf-8", "Not found."u8.ToArray());
+                break;
+        }
+    }
+
+    private const string Data = "application/json; charset=utf-8";
+
+    private static void Send(HttpListenerContext c, int status, string type, byte[] body)
+    {
+        HttpListenerResponse r = c.Response;
+        r.StatusCode = status;
+        r.ContentType = type;
+        r.AddHeader("Cache-Control", "no-store");
+        r.AddHeader("X-Content-Type-Options", "nosniff");
+        r.AddHeader("Referrer-Policy", "no-referrer");
+        r.ContentLength64 = body.Length;
+        if (c.Request.HttpMethod != "HEAD")
+        {
+            r.OutputStream.Write(body);
+        }
+        r.Close();
+    }
+
+    private bool Near(IPAddress a)
+    {
+        long now = Environment.TickCount64;
+        if (_ownAt == 0 || now - _ownAt > 60_000)
+        {
+            (_own, _ownAt) = (WebGate.Own(), now);
+        }
+        return WebGate.IsNear(a, _own);
+    }
+
+    private static string? Domain()
+    {
+        try
+        {
+            return IPGlobalProperties.GetIPGlobalProperties().DomainName;
+        }
+        catch (NetworkInformationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Older than this, the numbers are not about now any more.</summary>
+    private static double Late(Snapshot s) => Math.Max(30, s.Pause * 4);
+
+    private byte[] Health()
+    {
+        Told? t = _told;
+        double age = t == null ? 0 : Math.Max(0, (DateTime.Now - t.Snapshot.Time).TotalSeconds);
+        bool stuck = t != null && age > Late(t.Snapshot);
+        IReadOnlyList<Finding> findings = t?.Health.Findings ?? [];
+        return JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            App = "Sensor Plus",
+            Version = _version,
+            Pc,
+            Windows,
+            Time = DateTimeOffset.Now,
+            UptimeSeconds = Environment.TickCount64 / 1000,
+            // "starting" until the first reading
+            State = t == null ? "starting" : stuck ? "alarm" : t.Health.State.ToString().ToLowerInvariant(),
+            ReadingAgeSeconds = Math.Round(age, 1),
+            Playing = t?.Snapshot.Playing ?? false,
+            Findings = stuck ? [new Finding("no-readings", HealthLevel.Alarm, "Sensor Plus", Math.Round(age), "s"), .. findings] : findings,
+            t?.Health.Cpu,
+            t?.Health.Gpu,
+            t?.Health.Memory,
+            t?.Health.Temperatures,
+            t?.Health.Fans,
+            t?.Health.Disks,
+            Alarms = Past(),
+        }, Json);
+    }
+
+    private object Past()
+    {
+        try
+        {
+            return _history.Alarms(12).Select(a => new { Time = new DateTimeOffset(a.Time), a.Begins, a.Name, a.Value, a.Unit, a.Limit, a.TooLow }).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Array.Empty<object>();
+        }
+    }
+
+    private byte[] Sensors() => JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        Pc,
+        Time = _told?.Snapshot.Time is { } time ? new DateTimeOffset(time) : (DateTimeOffset?)null,
+        Sensors = (_told?.Snapshot.Sensors ?? []).Where(s => !s.Config.Hidden).Select(s => new
+        {
+            s.Raw.Id,
+            s.Name,
+            s.Raw.Hardware,
+            Part = s.Raw.Class,
+            s.Raw.Kind,
+            s.Raw.Unit,
+            s.Value,
+            s.Min,
+            s.Max,
+            State = s.Alarm,
+        }),
+    }, Json);
+
+    /// <summary>Read again from the files once a minute at most, however many people look.</summary>
+    private byte[] History(int hours)
+    {
+        DateTime now = DateTime.Now;
+        long minute = now.Ticks / TimeSpan.TicksPerMinute;
+        lock (_past)
+        {
+            if (_read.TryGetValue(hours, out (long Minute, byte[] Body) known) && known.Minute == minute)
+            {
+                return known.Body;
+            }
+            BoardSensors main = BoardSensors.For(_told?.Snapshot.Sensors ?? []);
+            var wanted = new (string Key, string? Id)[] { ("cpu", main.CpuTemperature), ("gpu", main.GpuTemperature), ("cpuLoad", main.CpuLoad), ("gpuLoad", main.GpuLoad) };
+            Dictionary<string, List<HistoryPoint>> data = _history.Read(wanted.Where(w => w.Id != null).Select(w => w.Id!).Distinct().ToList(), now.AddHours(-hours), now, 240);
+            byte[] body = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Hours = hours,
+                From = new DateTimeOffset(now.AddHours(-hours)).ToUnixTimeSeconds(),
+                To = new DateTimeOffset(now).ToUnixTimeSeconds(),
+                // seconds since 1970, average, highest
+                Series = wanted.Where(w => w.Id != null).ToDictionary(w => w.Key, w => data[w.Id!].Select(p =>
+                    new[] { new DateTimeOffset(p.Time).ToUnixTimeSeconds(), Math.Round(p.Average, 1), Math.Round(p.Max, 1) })),
+            }, Json);
+            if (_told != null)
+            {
+                _read[hours] = (minute, body);
+            }
+            return body;
+        }
+    }
+
+    /// <summary>Where to look, the name of the PC first.</summary>
+    public static IReadOnlyList<string> Addresses(int port) => WebGate.Own().Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+            && WebGate.IsNear(a, []) && a.GetAddressBytes()[0] != 169)
+        .Select(a => a.ToString()).Prepend(Environment.MachineName.ToLowerInvariant()).Select(n => $"http://{n}:{port}/").ToList();
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            Stop();
+        }
+    }
+}

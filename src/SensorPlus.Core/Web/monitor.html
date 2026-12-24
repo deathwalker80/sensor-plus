@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sensor Plus</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%237fd4ff' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: dark;
+  --back: #070b11;
+  --card: #0e151e;
+  --edge: #1d2a38;
+  --track: #1a2633;
+  --ink: #e9f3fb;
+  --dim: #8fa3b5;
+  --ice: #7fd4ff;
+  --deep: #2f8fd0;
+  --good: #4fd18b;
+  --warning: #f0b440;
+  --alarm: #ff6058;
+  scrollbar-color: #2b3d4f var(--back);
+  scrollbar-width: thin;
+}
+* { box-sizing: border-box; margin: 0; }
+body {
+  background: radial-gradient(1100px 500px at 50% -180px, #12283a, transparent) no-repeat var(--back);
+  color: var(--ink);
+  font: 15px/1.45 "Segoe UI Variable", "Segoe UI", Inter, Roboto, system-ui, sans-serif;
+  min-height: 100vh;
+}
+main { max-width: 1240px; margin: 0 auto; padding: 22px 18px 30px; display: grid; gap: 14px; }
+h1 { font-size: 24px; font-weight: 600; overflow-wrap: anywhere; }
+h2 { font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 12px; }
+header { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; justify-content: space-between; }
+.dim { color: var(--dim); }
+.num { font-variant-numeric: tabular-nums; }
+.card { background: var(--card); border: 1px solid var(--edge); border-radius: 14px; padding: 16px 18px; min-width: 0; }
+.row { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }
+
+#verdict { display: flex; gap: 16px; align-items: center; border-color: var(--now); --now: var(--dim); }
+#verdict svg { flex: none; width: 46px; height: 46px; color: var(--now); }
+#verdict strong { font-size: 21px; font-weight: 600; color: var(--now); }
+#verdict ul { list-style: none; padding: 0; margin-top: 4px; }
+#verdict li { overflow-wrap: anywhere; }
+.good { --now: var(--good) !important; }
+.warning { --now: var(--warning) !important; }
+.alarm { --now: var(--alarm) !important; }
+
+.part { display: grid; grid-template-columns: 116px 1fr; gap: 16px; align-items: center; }
+.part .name { grid-column: 1 / -1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dial { position: relative; width: 116px; height: 116px; }
+.dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.dial circle { fill: none; stroke-width: 8; }
+.dial .back { stroke: var(--track); }
+.dial .fore { stroke: var(--now, var(--ice)); stroke-linecap: round; transition: stroke-dashoffset .6s; }
+.dial div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 30px; font-weight: 600; line-height: 1.1; }
+.dial small { font-size: 13px; font-weight: 400; color: var(--dim); }
+dl { display: grid; gap: 9px; }
+dl > div { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; }
+dt { color: var(--dim); }
+dd { white-space: nowrap; }
+.bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, var(--deep), var(--ice)); transition: width .6s; }
+.warning > .bar i, .alarm > .bar i, .bar.warning i, .bar.alarm i { background: var(--now); }
+
+.list { display: grid; gap: 10px; }
+.item { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; }
+.item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mark { color: var(--now); font-weight: 600; }
+.disk { padding-bottom: 10px; border-bottom: 1px solid var(--edge); }
+.disk:last-child { padding-bottom: 0; border: 0; }
+.disk .dim { font-size: 13px; grid-column: 1 / -1; }
+
+.top { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.top h2 { margin: 0; }
+.keys { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--dim); }
+.keys i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.spans { display: flex; gap: 6px; }
+button { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 1px solid var(--edge); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+button:hover { color: var(--ink); border-color: var(--deep); }
+button[aria-pressed=true] { color: var(--ink); background: #17344a; border-color: var(--deep); }
+button:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+#chart { position: relative; height: 230px; touch-action: pan-y; }
+#chart svg { width: 100%; height: 100%; display: block; }
+#chart text { fill: var(--dim); font-size: 11px; }
+#tip { position: absolute; top: 4px; pointer-events: none; background: #0a121b; border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+[hidden] { display: none !important; }
+footer { font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="pc">Sensor Plus</h1><span class="dim num" id="when"></span></header>
+  <section class="card" id="verdict" aria-live="polite">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="24" r="21"/><path id="sign" d=""/></svg>
+    <div><strong id="word"></strong><ul id="why"></ul></div>
+  </section>
+  <div class="row" id="parts"></div>
+  <section class="card" id="past">
+    <div class="top"><h2 id="t-past"></h2><div class="keys" id="keys"></div><div class="spans" id="spans"></div></div>
+    <div id="chart"><svg></svg><div id="tip" class="num" hidden></div></div>
+    <p class="dim" id="nopast" hidden></p>
+  </section>
+  <div class="row">
+    <section class="card" id="c-disks"><h2 id="t-disks"></h2><div class="list" id="disks"></div></section>
+    <section class="card" id="c-cool"><h2 id="t-cool"></h2><div class="list" id="cool"></div></section>
+    <section class="card"><h2 id="t-alarms"></h2><div class="list" id="alarms"></div></section>
+  </div>
+  <footer class="dim" id="foot"></footer>
+</main>
+<script>
+"use strict";
+const italian = (navigator.language || "").toLowerCase().startsWith("it");
+document.documentElement.lang = italian ? "it" : "en";
+const L = (it, en) => italian ? it : en;
+const $ = id => document.getElementById(id);
+const ICE = "#7fd4ff", GREEN = "#7ee0a8";
+let hours = 3, past = null, lastPast = 0;
+
+// text is always put in as text: names come from the hardware and from the user
+function el(tag, cls, ...inside) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...inside.filter(x => x != null));
+  return e;
+}
+function draw(tag, attributes, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attributes) e.setAttribute(k, attributes[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+const num = (v, digits = 0) => v == null ? "--" : v.toFixed(digits);
+const deg = v => num(v) + "°";
+function size(b) {
+  if (b == null) return "--";
+  return b >= 1e12 ? num(b / 1e12, 1) + " TB" : num(b / 1e9) + " GB";
+}
+// memory is counted in units of 1024
+const gib = b => num(b / 1073741824, 1);
+function amount(v, unit) {
+  if (v == null) return "--";
+  return num(v, unit === "V" ? 2 : 0) + (unit === "%" || unit === "°C" ? unit : " " + unit);
+}
+const clock = d => d.toLocaleTimeString(italian ? "it-IT" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+const day = d => d.toLocaleDateString(italian ? "it-IT" : "en-GB", { day: "2-digit", month: "2-digit" });
+function since(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? d + L(" g ", " d ") + h + " h" : h ? h + " h " + m + " min" : m + " min";
+}
+
+function reason(f) {
+  const v = amount(f.value, f.unit), l = amount(f.limit, f.unit);
+  switch (f.code) {
+    case "too-high": return L(`${f.name}: ${v}, oltre la soglia di ${l}`, `${f.name}: ${v}, above its limit of ${l}`);
+    case "too-low": return L(`${f.name}: ${v}, sotto il minimo di ${l}`, `${f.name}: ${v}, below its minimum of ${l}`);
+    case "cpu-hot": return L(`Processore molto caldo: ${v}`, `Processor very hot: ${v}`);
+    case "gpu-hot": return L(`Scheda video molto calda: ${v}`, `Graphics card very hot: ${v}`);
+    case "disk-hot": return L(`Disco molto caldo, ${f.name}: ${v}`, `Disk very hot, ${f.name}: ${v}`);
+    case "disk-bad": return L(`Disco in cattivo stato, ${f.name}: salva subito i dati`, `Disk in bad health, ${f.name}: save its data now`);
+    case "disk-caution": return L(`Disco da tenere d'occhio, ${f.name}`, `Disk to keep an eye on, ${f.name}`);
+    case "disk-full": return L(`Disco quasi pieno, ${f.name}: ${v}`, `Disk almost full, ${f.name}: ${v}`);
+    case "memory-full": return L(`Memoria quasi piena: ${v}`, `Memory almost full: ${v}`);
+    case "no-driver": return L("Manca il driver PawnIO: temperature e ventole non si leggono tutte", "The PawnIO driver is missing: not all temperatures and fans can be read");
+    case "fans-unread": return L("La scheda madre non lascia leggere le ventole", "The motherboard does not let the fans be read");
+    case "no-readings": return f.value == null ? L(`Letture ferme: ${f.name}`, `Readings stopped: ${f.name}`)
+      : L(`Letture ferme da ${since(f.value)}`, `Readings stopped for ${since(f.value)}`);
+    default: return f.name;
+  }
+}
+
+const words = {
+  good: L("Tutto a posto", "All good"), warning: L("Da controllare", "Needs a look"), alarm: L("Allarme", "Alarm"),
+  starting: L("In avvio, prima lettura in corso", "Starting, first reading in progress"), lost: L("Il PC non risponde", "The PC does not answer")
+};
+const signs = { good: "M15 25l6 6 12-13", warning: "M24 13v14M24 34v.1", alarm: "M24 13v14M24 34v.1", starting: "M24 13v11l7 5", lost: "M16 16l16 16M32 16L16 32" };
+function verdict(state, lines) {
+  $("verdict").className = "card " + (state === "lost" ? "alarm" : state);
+  $("word").textContent = words[state];
+  $("sign").setAttribute("d", signs[state]);
+  $("why").replaceChildren(...lines.map(t => el("li", "", t)));
+  document.title = (state === "good" || state === "starting" ? "" : "! ") + ($("pc").textContent) + " - " + words[state];
+}
+
+// the pieces stay the same and only their numbers change, so nothing jumps while someone reads
+const made = {};
+function part(key) {
+  if (made[key]) return made[key];
+  const fore = draw("circle", { class: "fore", cx: 58, cy: 58, r: 51, "stroke-dasharray": 320.4, "stroke-dashoffset": 320.4 });
+  const svg = draw("svg", { viewBox: "0 0 116 116", "aria-hidden": "true" });
+  svg.append(draw("circle", { class: "back", cx: 58, cy: 58, r: 51 }), fore);
+  const big = document.createTextNode(""), small = el("small"), dl = el("dl"), name = el("div", "name");
+  const dial = el("div", "dial", svg, el("div", "num", big, small));
+  const card = el("section", "card part", name, dial, dl);
+  $("parts").append(card);
+  const lines = {};
+  return made[key] = {
+    card,
+    set(title, value, unit, share, state) {
+      name.textContent = name.title = title;
+      big.data = value;
+      small.textContent = unit;
+      dial.className = "dial " + (state || "");
+      fore.setAttribute("stroke-dashoffset", 320.4 * (1 - Math.min(1, Math.max(0, share || 0))));
+    },
+    line(id, label, value, share) {
+      if (!lines[id]) {
+        const dd = el("dd", "num"), i = share === undefined ? null : el("i");
+        dl.append(el("div", "", el("dt", "", label), dd, i && el("div", "bar", i)));
+        lines[id] = { dd, i };
+      }
+      lines[id].dd.textContent = value;
+      if (lines[id].i) lines[id].i.style.width = Math.min(100, Math.max(0, share || 0)) + "%";
+    }
+  };
+}
+
+function show(h) {
+  $("pc").textContent = h.pc;
+  $("when").textContent = L("Acceso da ", "On for ") + since(h.uptimeSeconds) + " · " + L("letto alle ", "read at ")
+    + new Date(new Date(h.time) - h.readingAgeSeconds * 1000).toLocaleTimeString(italian ? "it-IT" : "en-GB")
+    + (h.playing ? " · " + L("gioco in corso, letture rallentate", "game running, slower readings") : "");
+  verdict(h.state, (h.findings || []).map(reason));
+  const about = code => (h.findings || []).find(f => f.code === code)?.level;
+  if (h.cpu) {
+    const p = part("cpu"), c = h.cpu;
+    p.set(c.name || "CPU", num(c.temperature), "°C", c.temperature / 100, about("cpu-hot"));
+    p.line("load", L("Carico", "Load"), amount(c.load, "%"), c.load);
+    if (c.power != null) p.line("power", L("Consumo", "Power"), amount(c.power, "W"));
+  }
+  if (h.gpu) {
+    const p = part("gpu"), g = h.gpu;
+    p.set(g.name || "GPU", num(g.temperature), "°C", g.temperature / 100, about("gpu-hot"));
+    p.line("load", L("Carico", "Load"), amount(g.load, "%"), g.load);
+    if (g.memoryTotal) p.line("memory", "VRAM", `${gib(g.memoryUsed)} / ${gib(g.memoryTotal)} GB`, 100 * g.memoryUsed / g.memoryTotal);
+    if (g.power != null) p.line("power", L("Consumo", "Power"), amount(g.power, "W"));
+  }
+  if (h.memory) {
+    const p = part("ram"), m = h.memory;
+    p.set(L("Memoria RAM", "RAM"), num(m.percent), "%", m.percent / 100, about("memory-full"));
+    p.line("used", L("In uso", "In use"), gib(m.used) + " GB");
+    p.line("free", L("Libera", "Free"), gib(m.total - m.used) + " GB");
+    p.line("all", L("Totale", "Total"), gib(m.total) + " GB");
+  }
+  const health = { good: ["good", L("Buono", "Good")], caution: ["warning", L("Attenzione", "Caution")], bad: ["alarm", L("Cattivo", "Bad")] };
+  $("c-disks").hidden = !(h.disks || []).length;
+  $("disks").replaceChildren(...(h.disks || []).map(d => {
+    const [cls, word] = health[d.state] || ["", ""];
+    const bar = d.usedPercent == null ? null : el("div", "bar " + (d.usedPercent >= 97 ? "alarm" : ""), el("i"));
+    if (bar) bar.firstChild.style.width = Math.min(100, d.usedPercent) + "%";
+    const facts = [];
+    if (d.usedPercent != null && d.total) facts.push(L("liberi ", "free ") + size(d.total * (1 - d.usedPercent / 100)) + L(" su ", " of ") + size(d.total));
+    if (d.life != null) facts.push(L("vita ", "life ") + num(d.life) + "%");
+    const name = el("span", "", (d.drive ? d.drive + "  " : "") + d.name);
+    name.title = d.name;
+    return el("div", "item disk", name, el("span", "num", deg(d.temperature), " ", el("span", "mark " + cls, word)), bar, el("span", "dim num", facts.join(" · ")));
+  }));
+  const cool = [];
+  for (const f of h.fans || []) cool.push(el("div", "item", el("span", "", f.name), el("span", "num " + (f.alarm ? "mark alarm" : ""), f.rpm == null ? "--" : num(f.rpm) + " RPM")));
+  for (const t of h.temperatures || []) cool.push(el("div", "item", el("span", "", t.name), el("span", "num " + (t.state === "alarm" ? "mark alarm" : ""), num(t.value) + " °C")));
+  $("c-cool").hidden = !cool.length;
+  $("cool").replaceChildren(...cool);
+  $("alarms").replaceChildren(...((h.alarms || []).length ? h.alarms.map(a => {
+    const d = new Date(a.time);
+    return el("div", "item", el("span", "", a.name), el("span", "num mark " + (a.begins ? "alarm" : "good"), a.begins ? amount(a.value, a.unit) : L("rientrato", "over")),
+      el("span", "dim num", `${day(d)} ${clock(d)}` + (a.begins ? " · " + (a.tooLow ? L("minimo ", "minimum ") : L("soglia ", "limit ")) + amount(a.limit, a.unit) : "")));
+  }) : [el("span", "dim", L("Nessun allarme registrato", "No alarm on record"))]));
+  $("foot").textContent = `Sensor Plus ${h.version} · ${h.windows}`;
+}
+
+function curves() {
+  const box = $("chart"), svg = box.querySelector("svg"), w = box.clientWidth, h = box.clientHeight;
+  const series = past ? [["cpu", "CPU", ICE], ["gpu", "GPU", GREEN]].map(([k, n, c]) => ({ n, c, p: past.series[k] || [] })).filter(s => s.p.length > 1) : [];
+  box.hidden = !series.length;
+  $("nopast").hidden = !!series.length;
+  $("keys").replaceChildren(...series.map(s => { const i = el("i"); i.style.background = s.c; return el("span", "", i, s.n); }));
+  if (!series.length || !w) return;
+  const all = series.flatMap(s => s.p.map(p => p[1]));
+  const low = Math.floor((Math.min(...all) - 3) / 10) * 10, high = Math.max(low + 20, Math.ceil((Math.max(...all) + 3) / 10) * 10);
+  const left = 34, bottom = 20, top = 8;
+  const x = t => left + (t - past.from) / (past.to - past.from) * (w - left - 4);
+  const y = v => top + (high - v) / (high - low) * (h - top - bottom);
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const parts = [];
+  const step = high - low > 50 ? 20 : 10;
+  for (let v = low; v <= high; v += step) parts.push(draw("line", { x1: left, x2: w, y1: y(v), y2: y(v), stroke: "#1a2633" }), draw("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, v + "°"));
+  const count = Math.max(2, Math.min(6, Math.floor(w / 110)));
+  for (let i = 0; i <= count; i++) {
+    const t = past.from + (past.to - past.from) * i / count, d = new Date(t * 1000);
+    parts.push(draw("text", { x: x(t), y: h - 4, "text-anchor": i === 0 ? "start" : i === count ? "end" : "middle" }, hours > 24 ? day(d) : clock(d)));
+  }
+  const gap = Math.max(300, (past.to - past.from) / 240 * 3);
+  for (const s of series) {
+    // the PC was off: a hole, not a straight line
+    let path = "", before = 0;
+    for (const p of s.p) { path += (before && p[0] - before <= gap ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1); before = p[0]; }
+    parts.push(draw("path", { d: path, fill: "none", stroke: s.c, "stroke-width": 2, "stroke-linejoin": "round" }));
+  }
+  const line = draw("line", { y1: top, y2: h - bottom, stroke: "#3d5468", visibility: "hidden" });
+  parts.push(line);
+  svg.replaceChildren(...parts);
+  const tip = $("tip");
+  box.onpointermove = e => {
+    const at = past.from + (e.clientX - box.getBoundingClientRect().left - left) / (w - left - 4) * (past.to - past.from);
+    const near = series.map(s => ({ s, p: s.p.reduce((a, b) => Math.abs(b[0] - at) < Math.abs(a[0] - at) ? b : a) })).filter(o => Math.abs(o.p[0] - at) <= gap);
+    if (!near.length) { box.onpointerleave(); return; }
+    const t = near[0].p[0], d = new Date(t * 1000);
+    line.setAttribute("x1", x(t)); line.setAttribute("x2", x(t)); line.setAttribute("visibility", "visible");
+    tip.textContent = `${hours > 3 ? day(d) + " " : ""}${clock(d)}   ` + near.map(o => `${o.s.n} ${num(o.p[1])}° (max ${num(o.p[2])}°)`).join("   ");
+    tip.hidden = false;
+    tip.style.left = Math.max(0, Math.min(w - tip.offsetWidth, x(t) + 12 + tip.offsetWidth > w ? x(t) - tip.offsetWidth - 12 : x(t) + 12)) + "px";
+  };
+  box.onpointerleave = () => { tip.hidden = true; line.setAttribute("visibility", "hidden"); };
+}
+
+async function get(path) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+  try {
+    const r = await fetch(path, { signal: stop.signal, cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    return await r.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function readPast() {
+  const asked = hours;
+  try {
+    const p = await get("api/history?hours=" + asked);
+    if (asked !== hours) return;
+    past = p;
+    lastPast = Date.now();
+    curves();
+  } catch { /* tried again at the next turn */ }
+}
+let timer = 0, missed = 0;
+async function turn() {
+  clearTimeout(timer);
+  if (document.hidden) return;
+  let wait = 3000;
+  try {
+    const h = await get("api/health");
+    missed = 0;
+    show(h);
+    if (h.playing) wait = 10000;
+    if (h.state !== "starting" && Date.now() - lastPast > 60000) await readPast();
+  } catch {
+    // one missed answer is not news
+    if (++missed > 1) verdict("lost", [L("Spento, scollegato, o Sensor Plus è chiuso. Riprovo da solo.", "Turned off, disconnected, or Sensor Plus is closed. Trying again by itself.")]);
+    wait = 5000;
+  }
+  clearTimeout(timer);
+  timer = setTimeout(turn, wait);
+}
+
+$("t-past").textContent = L("Temperature nel tempo", "Temperatures over time");
+$("t-disks").textContent = L("Dischi", "Disks");
+$("t-cool").textContent = L("Ventole e scheda madre", "Fans and motherboard");
+$("t-alarms").textContent = L("Ultimi allarmi", "Last alarms");
+$("nopast").textContent = L("Lo storico si riempie da solo, un punto al minuto.", "The history fills by itself, a point a minute.");
+for (const [n, label] of [[3, L("3 ore", "3 hours")], [24, L("24 ore", "24 hours")], [168, L("7 giorni", "7 days")]]) {
+  const b = el("button", "", label);
+  b.type = "button";
+  b.setAttribute("aria-pressed", n === hours);
+  b.onclick = () => {
+    hours = n;
+    for (const o of $("spans").children) o.setAttribute("aria-pressed", o === b);
+    readPast();
+  };
+  $("spans").append(b);
+}
+verdict("starting", []);
+addEventListener("resize", curves);
+// nobody looks: nothing is asked
+document.addEventListener("visibilitychange", turn);
+turn();
+</script>
+</body>
+</html>

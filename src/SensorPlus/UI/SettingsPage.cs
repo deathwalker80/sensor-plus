@@ -165,7 +165,7 @@ internal sealed class SettingsPage : IPage
         _window.Updater.Changed += Told;
 
         var left = Look.Column(12, Look.Card(driverCard), Look.Card(importCard), Look.Card(alarmCard), Look.Card(updateCard), Look.Card(reportCard));
-        var right = Look.Column(12, Look.Card(readCard), Look.Card(gameCard), Look.Card(weightCard), Look.Card(windowCard));
+        var right = Look.Column(12, Look.Card(readCard), Look.Card(WebCard.Make(_window, settings, Preview)), Look.Card(gameCard), Look.Card(weightCard), Look.Card(windowCard));
         if (settings.LoadProblem is { } problem)
         {
             TextBlock t = Look.Text(L.T("Le impostazioni salvate non si leggevano: ne resta una copia in settings.json.bad. ",

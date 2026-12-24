@@ -884,6 +884,113 @@ string[] cfg =
     Check("fan chip: tried at once, then less and less often", ShutChip.Wait(0) == 0 && ShutChip.Wait(1) == 5 && ShutChip.Wait(3) == 20 && ShutChip.Wait(40) == 300);
 }
 
+{
+    // what the page says about the PC
+    static Snapshot Now(IEnumerable<SensorState> sensors, int second, IEnumerable<DiskState>? disks = null) =>
+        new(sensors.ToList(), new DateTime(2026, 12, 24, 12, 0, 0).AddSeconds(second), BlockState.Off, BlockState.Off, null, true) { Disks = (disks ?? []).ToList() };
+    static SensorState One(string id, HardwareClass c, string name, SensorKind kind, string unit, double value, double? warning = null, string? drive = null) =>
+        new() { Raw = new Reading(id, "X", c, name, kind, unit, value, drive), Config = new SensorConfig { Warning = warning }, Value = value };
+    SensorState Cpu(double v, double? warning = null) => One("/c/t", HardwareClass.Cpu, "Core (Tctl/Tdie)", SensorKind.Temperature, "°C", v, warning);
+    var watch = new HealthWatch();
+    Check("health: good", watch.Look(Now([Cpu(60)], 0), [], null) is { State: HealthLevel.Good, Findings.Count: 0 });
+    Check("health: a hot moment is not news", watch.Look(Now([Cpu(97)], 10), [], null).State == HealthLevel.Good && watch.Look(Now([Cpu(97)], 60), [], null).State == HealthLevel.Good);
+    Check("health: a hot minute is", watch.Look(Now([Cpu(97)], 70), [], null) is { State: HealthLevel.Warning } h && h.Findings[0].Code == "cpu-hot");
+    Check("health: cooled, it is over at once", watch.Look(Now([Cpu(80)], 72), [], null).State == HealthLevel.Good && watch.Look(Now([Cpu(97)], 74), [], null).State == HealthLevel.Good);
+    var mine = new HealthWatch();
+    mine.Look(Now([Cpu(97, 100)], 0), [], null);
+    Check("health: the threshold of the user wins", mine.Look(Now([Cpu(97, 100)], 300), [], null).State == HealthLevel.Good);
+    Check("health: an alarm of the program is one here", watch.Look(Now([Cpu(60)], 80), [new AlarmEvent(DateTime.Now, true, "/c/t", "CPU", SensorKind.Temperature, "°C", 91, 85, false)], null)
+        is { State: HealthLevel.Alarm } a && a.Findings[0] is { Code: "too-high", Value: 60, Limit: 85 });
+    SensorState[] Disk(double used, double total) => [One("/d/load/30", HardwareClass.Storage, "Used Space", SensorKind.Load, "%", used, null, "C:"), One("/d/data/32", HardwareClass.Storage, "Total Space", SensorKind.Other, "B", total, null, "C:")];
+    Health Full(double used, double total) => watch.Look(Now(Disk(used, total), 90, [new DiskState("/d", "Disk", "C:", DiskHealth.Good, null)]), [], null);
+    Check("health: full disks, by the room that is left", Full(93, 8e12).State == HealthLevel.Good && Full(93, 5e11) is { State: HealthLevel.Warning } f && f.Findings[0].Code == "disk-full" && Full(98, 5e11).State == HealthLevel.Alarm);
+    Check("health: disks", watch.Look(Now([], 91, [new DiskState("/d", "Disk", null, DiskHealth.Bad, "x"), new DiskState("/e", "Disk", null, DiskHealth.Caution, "x")]), [], null)
+        is { State: HealthLevel.Alarm } d && d.Findings[0].Code == "disk-bad" && d.Findings[1].Code == "disk-caution");
+}
+
+{
+    // who may look
+    System.Net.IPAddress Ip(string s) => System.Net.IPAddress.Parse(s);
+    Check("web: private addresses in", new[] { "127.0.0.1", "::1", "10.9.44.43", "172.16.0.1", "172.31.255.1", "192.168.2.3", "::ffff:192.168.2.3", "fe80::1", "fd00::5" }.All(x => WebGate.IsNear(Ip(x), [])));
+    Check("web: public addresses out", new[] { "8.8.8.8", "172.32.0.1", "172.15.0.1", "193.168.1.1", "11.0.0.1", "::ffff:8.8.8.8", "2a01:e11:1::5" }.All(x => !WebGate.IsNear(Ip(x), [])));
+    Check("web: neighbours with public IPv6 in", WebGate.IsNear(Ip("2a01:e11:1:2::5"), [Ip("2a01:e11:1:2::9")]) && !WebGate.IsNear(Ip("2a01:e11:1:3::5"), [Ip("2a01:e11:1:2::9")]));
+    Check("web: names", new[] { "deathcoding:8085", "192.168.2.3:8085", "[fe80::1]:8085", "localhost", "pc.lan", "pc.fritz.home.arpa", "PC1.questura.example:8085", "x.ufficio.it" }.All(x => WebGate.IsOurs(x, "pc1", "ufficio.it"))
+        && new[] { "evil.example:8085", "192.168.2.3.evil.example", "", null, "lan.evil.example" }.All(x => !WebGate.IsOurs(x, "pc1", "ufficio.it")));
+    string kept = WebGate.Keep("così:è");
+    static string Basic(string pair) => "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(pair));
+    var gate = new WebGate();
+    Check("web: the password is not written", !kept.Contains("così") && WebGate.Fits("così:è", kept) && !WebGate.Fits("cosi:è", kept) && !WebGate.Fits("x", "broken"));
+    Check("web: password", gate.Ask(null, null, Ip("10.0.0.1")) == 200 && gate.Ask(kept, null, Ip("10.0.0.1")) == 401 && gate.Ask(kept, Basic("any:così:è"), Ip("10.0.0.1")) == 200
+        && gate.Ask(kept, "Basic ???", Ip("10.0.0.1")) == 401 && gate.Ask(WebGate.Keep("new"), Basic("any:così:è"), Ip("10.0.0.1")) == 401);
+    for (int i = 0; i < 10; i++)
+    {
+        gate.Ask(kept, Basic("a:" + i), Ip("10.0.0.7"));
+    }
+    Check("web: ten wrong ones shut the door to that address only", gate.Ask(kept, Basic("a:x"), Ip("10.0.0.7")) == 429 && gate.Ask(kept, Basic("a:x"), Ip("10.0.0.8")) == 401);
+
+    // the server itself
+    string place = Path.Combine(folder, "web");
+    Directory.CreateDirectory(place);
+    using var engine = new Engine(new DemoSource(), new Settings { Web = true, WebPort = 18085 }, Path.Combine(place, "s.json"));
+    var history = new HistoryStore(place);
+    using var web = new WebMonitor(engine, history, () => [], "1.2.3");
+    web.Follow();
+    Check("web: it listens", web.Running && web.Problem == null);
+    using var http = new HttpClient { BaseAddress = new Uri("http://localhost:18085/") };
+    using HttpResponseMessage page = http.GetAsync("").Result;
+    Check("web: page", (int)page.StatusCode == 200 && page.Content.ReadAsStringAsync().Result.Contains("Sensor Plus") && page.Headers.GetValues("Content-Security-Policy").Single().Contains("sha256-"));
+    System.Text.Json.JsonElement Get(string path) => System.Text.Json.JsonDocument.Parse(http.GetStringAsync(path).Result).RootElement;
+    Check("web: before the first reading", Get("api/health").GetProperty("state").GetString() == "starting");
+    Snapshot last = engine.Tick();
+    history.Add(last.Sensors, DateTime.Now, 30);
+    history.Flush(30);
+    System.Text.Json.JsonElement now = Get("api/health");
+    Check("web: health", now.GetProperty("state").GetString() == "warning" && now.GetProperty("cpu").GetProperty("temperature").GetDouble() is > 40 and < 65
+        && now.GetProperty("disks").GetArrayLength() == 6 && now.GetProperty("findings")[0].GetProperty("code").GetString() == "disk-caution" && now.GetProperty("version").GetString() == "1.2.3");
+    Check("web: sensors and history", Get("api/sensors").GetProperty("sensors").GetArrayLength() > 50 && Get("api/history?hours=24").GetProperty("series").GetProperty("cpu").GetArrayLength() == 1
+        && Get("api/history?hours=9999999").GetProperty("hours").GetInt32() == 3);
+    Check("web: nothing else, and nothing to change", (int)http.GetAsync("../settings.json").Result.StatusCode == 404 && (int)http.PostAsync("api/health", new StringContent("x")).Result.StatusCode == 405);
+    using var stranger = new HttpRequestMessage(HttpMethod.Get, "api/health");
+    stranger.Headers.Host = "evil.example";
+    int answer;
+    try
+    {
+        answer = (int)http.Send(stranger).StatusCode;
+    }
+    catch (HttpRequestException)
+    {
+        answer = 403;
+    }
+    Check("web: a page of the internet cannot read it", answer == 403);
+    engine.Change(s => s.WebPassword = WebGate.Keep("p"));
+    Check("web: asks for the password", (int)http.GetAsync("api/health").Result.StatusCode == 401);
+    http.DefaultRequestHeaders.Add("Authorization", Basic("x:p"));
+    Check("web: and takes it", (int)http.GetAsync("api/health").Result.StatusCode == 200);
+    engine.Change(s => s.WebPort = 18086);
+    web.Follow();
+    Check("web: moves to another port", (int)http.GetAsync("http://localhost:18086/api/health").Result.StatusCode == 200);
+    using (var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Any, 18087))
+    {
+        taken.Server.ExclusiveAddressUse = true;
+        taken.Start();
+        engine.Change(s => s.WebPort = 18087);
+        web.Follow();
+        Check("web: a port in use is said", !web.Running && web.Problem != null);
+    }
+    engine.Change(s => s.Web = false);
+    web.Follow();
+    bool silent = false;
+    try
+    {
+        http.GetAsync("http://localhost:18086/").Wait();
+    }
+    catch (AggregateException)
+    {
+        silent = true;
+    }
+    Check("web: turned off, nobody answers", silent && web.Problem == null);
+}
+
 Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "all passed" : failed + " failed");
 return failed;

@@ -3,9 +3,10 @@
 Windows program that reads temperatures, fans, voltages, loads and disks, and hands them to Rainmeter. Skins made for
 SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWalkeR.
 
-It also has a dashboard of its own, for the desktop or for a small screen of any size, with an editor.
+It also has a dashboard of its own, for the desktop or for a small screen of any size, with an editor, and a web page that shows the
+health of the PC to the browsers of the local network.
 
-**Status: 0.1.3. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+**Status: 0.1.4. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Fan control is off until you turn it on, and has not been tried on
 a real motherboard yet. The dashboard and the setup of Rainmeter were tried on a test Windows with one screen; the comparison with
@@ -79,6 +80,30 @@ never wait more than 2 seconds.
 
 Sensor Plus does not use the graphics card to draw itself, and with its window closed it draws nothing. Settings shows how much of the processor
 and memory it takes, and which part of the PC is slow to answer.
+
+## The health of the PC from the network
+
+Settings > "Show it in a web page of the local network". It is off until you turn it on. Then `http://PC-NAME:8085/` opens from any PC or
+phone of the network, in English or Italian as the browser asks: a verdict (all good, needs a look, alarm) with its reasons, processor,
+graphics card, RAM, disks, fans, last alarms and the temperatures of 3 hours, 24 hours or 7 days.
+
+- It can only be looked at. Nothing of the PC can be changed from there, and there are no serial numbers.
+- It answers only to private networks. The opening in the firewall of Windows is made when you turn it on, for private and domain networks, and
+  removed when you turn it off. Do not forward the port on the router.
+- A password is optional. The connection is not encrypted: choose one you do not use elsewhere. The user name is ignored.
+- It shows the readings already made for the program: a page open asks the sensors for nothing more, and a page hidden asks for nothing at all.
+
+For the page of an intranet: put it in an `iframe`, or read the data from the server of the intranet.
+
+| Address | |
+|---|---|
+| `/api/health` | `state` (`good`, `warning`, `alarm`, `starting`), `findings` with a `code` each, `cpu`, `gpu`, `memory`, `disks`, `fans`, `alarms`, `uptimeSeconds` |
+| `/api/sensors` | every sensor that is not hidden: value, lowest, highest |
+| `/api/history?hours=3` | 3, 24 or 168: seconds since 1970, average, highest |
+
+What makes it say "needs a look": your alarm values always; besides, for more than a minute, processor from 96 °C, graphics card from 88, disks from 72 (when
+you set no value of your own), RAM from 95%; a disk that reports trouble, or nearly full with less than 50 GB left. If a PC does not answer at all, that is for
+who asks to notice.
 
 ## Alarms and history
 

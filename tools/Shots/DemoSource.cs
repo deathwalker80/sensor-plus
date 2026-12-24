@@ -12,6 +12,9 @@ public sealed class DemoSource : ISensorSource
 
     public bool PumpStopped { get; set; }
 
+    /// <summary>Without the disk that shows its age.</summary>
+    public bool Healthy { get; set; }
+
     private int _turn;
 
     public IReadOnlyList<DiskState> Disks { get; private set; } = [];
@@ -63,7 +66,7 @@ public sealed class DemoSource : ISensorSource
         double[] rpm = [812, 1105, 798, 0, 0, 0, 2710];
         for (int i = 0; i < fans.Length; i++)
         {
-            Add("/lpc/nct6701d/0/fan/" + i, board, HardwareClass.Motherboard, fans[i], SensorKind.Fan, "RPM", fans[i] == "AIO Pump" && PumpStopped ? 0 : rpm[i], rpm[i] * 0.03);
+            Add("/lpc/nct6701d/0/fan/" + i, board, HardwareClass.Motherboard, fans[i], SensorKind.Fan, "RPM", fans[i] == "AIO Pump" && PumpStopped ? 0 : rpm[i], fans[i] == "AIO Pump" && PumpStopped ? 0 : rpm[i] * 0.03);
             Add("/lpc/nct6701d/0/control/" + i, board, HardwareClass.Motherboard, fans[i], SensorKind.Control, "%", rpm[i] > 0 ? 48 : 60, 2);
         }
 
@@ -83,7 +86,7 @@ public sealed class DemoSource : ISensorSource
 
         Disk("ata", "wd-blue-sa510-2.5-4tb", "WD Blue SA510 2.5 4TB", 34, "D:", 55, 97, 41e12, 9800);
         Disk("ata", "samsung-ssd-870-qvo-8tb", "Samsung SSD 870 QVO 8TB", 33, "F:", 93, 88, 160e12, 21400);
-        Disk("ata", "ct2000bx500ssd1", "CT2000BX500SSD1", 35, "H:", 90, 61, 212e12, 26100, DiskHealth.Caution, "Reallocated sectors: 12");
+        Disk("ata", "ct2000bx500ssd1", "CT2000BX500SSD1", 35, "H:", 90, 61, 212e12, 26100, Healthy ? DiskHealth.Good : DiskHealth.Caution, Healthy ? null : "Reallocated sectors: 12");
         Disk("nvme", "sabrent-rocket-4.0-1tb", "Sabrent Rocket 4.0 1TB", 56, "C:", 46, 79, 118e12, 17300);
         Disk("nvme", "lexar-ssd-nm790-2tb", "Lexar SSD NM790 2TB", 60, "G:", 48, 99, 12e12, 3100);
         Disk("nvme", "kingston-snv2s2000g", "KINGSTON SNV2S2000G", 51, "E:", 81, 93, 54e12, 8700);

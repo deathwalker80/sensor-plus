@@ -78,7 +78,9 @@ Msi "/i `"$msi`"" "install-again"
 Check "the program is still in place" (Test-Path "$folder\Sensor-Plus.exe")
 Check "listed once" (@(Installed).Count -eq 1)
 schtasks.exe /create /tn "Sensor Plus" /sc once /st 23:59 /tr "notepad.exe" /f | Out-Null
+netsh.exe advfirewall firewall add rule "name=Sensor Plus web page" dir=in action=allow protocol=TCP localport=8085 profile=private | Out-Null
 Msi "/x `"$msi`"" "remove"
+Check "opening in the firewall removed" (@(Get-NetFirewallRule -DisplayName "Sensor Plus web page" -ErrorAction SilentlyContinue).Count -eq 0)
 Check "nothing left" (-not (Test-Path $folder) -and -not (Test-Path $link) -and @(Installed).Count -eq 0)
 $ErrorActionPreference = "Continue"
 schtasks.exe /query /tn "Sensor Plus" 2>$null | Out-Null

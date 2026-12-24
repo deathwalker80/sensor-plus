@@ -33,6 +33,7 @@ public sealed class MainWindow : Window
     /// <summary>The dashboard drawn by the program itself; null in the preview tool.</summary>
     internal BoardPanel? Panel { get; set; }
     internal Games? Games { get; set; }
+    internal WebLink? Web { get; set; }
 
     /// <summary>Called when the settings about movement or games change.</summary>
     internal Action Paced { get; set; } = () => { };

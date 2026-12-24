@@ -42,9 +42,15 @@
     <CustomAction Id="FindSchtasks" Property="SCHTASKS" Value="[System64Folder]schtasks.exe" />
     <CustomAction Id="RemoveTask" Property="SCHTASKS" ExeCommand="/delete /tn &quot;Sensor Plus&quot; /f"
                   Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- the same for the opening in the firewall, made only by who turned the web page on -->
+    <CustomAction Id="FindNetsh" Property="NETSH" Value="[System64Folder]netsh.exe" />
+    <CustomAction Id="RemoveRule" Property="NETSH" ExeCommand="advfirewall firewall delete rule name=&quot;Sensor Plus web page&quot;"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="FindSchtasks" After="CostFinalize">REMOVE="ALL"</Custom>
       <Custom Action="RemoveTask" After="InstallInitialize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="FindNetsh" After="FindSchtasks">REMOVE="ALL"</Custom>
+      <Custom Action="RemoveRule" After="RemoveTask">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
     </InstallExecuteSequence>
 
     <UIRef Id="WixUI_Minimal" />

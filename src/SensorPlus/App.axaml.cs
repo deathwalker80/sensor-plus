@@ -46,6 +46,8 @@ public sealed class App : Application
         {
             panel.Show(board);
         }
+        var web = new WebLink(engine, new WebMonitor(engine, keeper.History, () => keeper.Active, AppInfo.Version));
+        window.Web = web;
         var games = new Games(engine);
         window.Games = games;
         bool written = false;
@@ -114,6 +116,7 @@ public sealed class App : Application
             }
             panel.Dispose();
             tray.Dispose();
+            web.Dispose();
             engine.Dispose();
             keeper.Dispose();
         };
@@ -128,6 +131,7 @@ public sealed class App : Application
         listener.Start();
         engine.Start();
         updater.Start();
+        web.Apply(true);
         window.Paced();
         Task.Run(WindowsTools.FollowProgram);
         if (!Program.StartHidden && !settings.StartHidden)

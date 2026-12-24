@@ -85,6 +85,45 @@ public static class WindowsTools
         }
     }
 
+    private const string RuleName = "Sensor Plus web page";
+
+    /// <summary>
+    /// Lets the private networks reach the page at this port, or nobody (null). Never where Windows says the network is public. By port and not
+    /// by program, because it is Windows itself that listens for the page.
+    /// </summary>
+    public static string? Firewall(int? port)
+    {
+        Run("netsh.exe", "advfirewall", "firewall", "delete", "rule", "name=" + RuleName);
+        if (port == null)
+        {
+            return null;
+        }
+        (int code, string output) = Run("netsh.exe", "advfirewall", "firewall", "add", "rule", "name=" + RuleName, "dir=in", "action=allow", "protocol=TCP",
+            "localport=" + port.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), "profile=private,domain",
+            "remoteip=localsubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16");
+        return code == 0 ? null : output;
+    }
+
+    /// <summary>True when every network in use is a public one for the firewall.</summary>
+    public static bool PublicNetwork()
+    {
+        try
+        {
+            const int everybody = 4;
+            Type? t = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
+            return t != null && Activator.CreateInstance(t) is { } policy
+                && t.InvokeMember("CurrentProfileTypes", System.Reflection.BindingFlags.GetProperty, null, policy, null) is int now && now == everybody;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.Reflection.TargetInvocationException or NotSupportedException or MissingMethodException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Through Explorer: started from here the browser would have administrator rights.</summary>
+    public static void OpenPage(string address) =>
+        Process.Start(new ProcessStartInfo("explorer.exe", "\"" + address + "\"") { UseShellExecute = false })?.Dispose();
+
     /// <summary>PawnIO from winget, in a window the user can see.</summary>
     public static void InstallDriver() => Process.Start(new ProcessStartInfo("cmd.exe",
         "/k winget install --exact --id namazso.PawnIO --source winget") { UseShellExecute = true });

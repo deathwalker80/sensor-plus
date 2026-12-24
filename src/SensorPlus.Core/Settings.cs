@@ -54,6 +54,13 @@ public sealed class Settings
     /// <summary>RAM modules are read over the SMBus, shared with RGB programs: off unless asked.</summary>
     public bool RamModules { get; set; }
 
+    /// <summary>The page with the health of the PC, for the browsers of the private network. Off unless asked.</summary>
+    public bool Web { get; set; }
+    public int WebPort { get; set; } = WebMonitor.DefaultPort;
+
+    /// <summary>Not the password: what is needed to recognise it.</summary>
+    public string? WebPassword { get; set; }
+
     public bool AlarmWindow { get; set; } = true;
     public bool AlarmSound { get; set; } = true;
 
@@ -148,6 +155,7 @@ public sealed class Settings
         GamePrograms = (GamePrograms ?? []).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         Motion = Enum.IsDefined(Motion) ? Motion : Motion.Light;
         Board?.Clean();
+        WebPort = WebPort is >= 1024 and <= 65535 ? WebPort : WebMonitor.DefaultPort;
         HistoryDays = Math.Clamp(HistoryDays, 0, 365);
         Fans = new Dictionary<string, FanSetting>(Fans ?? [], StringComparer.OrdinalIgnoreCase);
         foreach (FanSetting f in Fans.Values)
