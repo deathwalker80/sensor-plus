@@ -803,6 +803,16 @@ string[] cfg =
     Check("dashboard: the layout follows the editor, and closes nothing", File.ReadAllText(Path.Combine(data, "Layouts", "Sensor Plus", "Rainmeter.ini")) is var follows
         && Dashboard.ReadPlaces(follows, board)[shifted.Slot] == (shifted.X, shifted.Y) && follows.Contains("[Ageo\\Date]\r\nActive=1"));
     shifted.X -= 11;
+    string his = "[Rainmeter]\nX=1\n[Ageo\\Time and Date]\nActive=1\nWindowX=1517\nWindowY=1449\n[Robik\\Clock]\nActive=1\nWindowX=3588\nWindowY=-470\n[SensorPlus\\Backdrop]\nActive=1\nWindowX=2997\nWindowY=1440\n[SensorPlus\\Planet]\nActive=1\nWindowX=2174\nWindowY=1440\n[Off]\nActive=0\nWindowX=1600\nWindowY=1500\n";
+    Area[] three = [new(0, 0, 2560, 1440), new(2560, -1080, 1920, 1080), new(1517, 1440, 1920, 480)];
+    Check("dashboard: the one that could not be changed is recognised on its monitor", Dashboard.Fixed(his, three) == three[2] && Dashboard.Fixed(his.Replace("[SensorPlus\\Planet]\nActive=1", "[SensorPlus\\Planet]\nActive=0"), three) == null
+        && Dashboard.Fixed(his + "[SensorPlus\\Pieces\\01]\nActive=1\n", three) == null);
+    Check("dashboard: skins of others on the same monitor", string.Join(',', Dashboard.Others(his, three[2], three, skins).Select(o => o.Config)) == @"Ageo\Time and Date");
+    var asBefore = new Board { Left = 1517, Top = 1440, Width = 1920, Height = 480, Screen = three[2] };
+    BoardModels.Make("planet", BoardSensors.For(all, null), false, 1920, 480).ForEach(p => asBefore.Add(p));
+    (string changed, IReadOnlyList<string> gone) = Dashboard.MakeLayout(his, asBefore, Size, three);
+    Check("dashboard: its pieces take its place, the clock beside it stays", gone.Count == 0 && !changed.Contains("Planet") && !changed.Contains("Backdrop") && changed.Contains("[Ageo\\Time and Date]\r\nActive=1")
+        && changed.Split("[SensorPlus\\Pieces\\").Length == asBefore.Pieces.Count + 1);
     Check("dashboard: the one of the first builds gives way", !Dashboard.MakeLayout("[SensorPlus\\Planet]\nActive=1\nWindowX=2174\nWindowY=1440\n", board, Size, screens).Text.Contains("Planet"));
 }
 

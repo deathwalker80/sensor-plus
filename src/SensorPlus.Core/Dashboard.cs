@@ -77,6 +77,51 @@ public static class Dashboard
     /// <summary>On the desktop: it stays there also when Windows shows the desktop.</summary>
     public const int Level = -2;
 
+    /// <summary>
+    /// The dashboard of before the editor, made of a few skins that could not be changed: the monitor it is on, when it is open and no
+    /// piece of the new one is. The ready-made "planet" is the same drawing, piece by piece.
+    /// </summary>
+    public static Area? Fixed(string rainmeterIni, IReadOnlyList<Area> monitors)
+    {
+        Dictionary<string, SkinState> states = RainmeterSkins.States(rainmeterIni);
+        if (states.Any(s => s.Value.Active > 0 && s.Key.StartsWith(@"SensorPlus\Pieces\", StringComparison.OrdinalIgnoreCase))
+            || states.GetValueOrDefault(@"SensorPlus\Planet") is not { Active: > 0 })
+        {
+            return null;
+        }
+        return Places(rainmeterIni, monitors, null).Where(p => p.Config.Equals(@"SensorPlus\Planet", StringComparison.OrdinalIgnoreCase))
+            .Select(p => monitors.FirstOrDefault(m => Holds(m, p.X, p.Y))).FirstOrDefault();
+    }
+
+    /// <summary>Open skins of others that begin on this monitor, with the number of their file.</summary>
+    public static List<(string Config, int Number)> Others(string rainmeterIni, Area monitor, IReadOnlyList<Area> monitors, string skinsFolder) =>
+        Places(rainmeterIni, monitors, (config, file, key) => InSkin(skinsFolder, config, file, key))
+            .Where(p => !p.Config.StartsWith(@"SensorPlus\", StringComparison.OrdinalIgnoreCase) && Holds(monitor, p.X, p.Y)).Select(p => (p.Config, p.Number)).ToList();
+
+    private static bool Holds(Area m, int x, int y) => x >= m.Left && x < m.Left + m.Width && y >= m.Top && y < m.Top + m.Height;
+
+    private static IEnumerable<(string Config, int Number, int X, int Y)> Places(string rainmeterIni, IReadOnlyList<Area> monitors, Func<string, int, string, string?>? own)
+    {
+        foreach (Match m in Regex.Matches(rainmeterIni.TrimStart('\uFEFF').ReplaceLineEndings("\n"), @"^\[([^\]\n]+)\][ \t]*\n((?:(?!\[).*\n?)*)", RegexOptions.Multiline))
+        {
+            string config = m.Groups[1].Value;
+            string[] lines = m.Groups[2].Value.Split('\n');
+            if (int.TryParse(Value(lines, "Active"), out int number) && number > 0
+                && Position(Value(lines, "WindowX") ?? own?.Invoke(config, number, "DefaultWindowX"), monitors, false) is { } x
+                && Position(Value(lines, "WindowY") ?? own?.Invoke(config, number, "DefaultWindowY"), monitors, true) is { } y)
+            {
+                yield return (config, number, x, y);
+            }
+        }
+    }
+
+    /// <summary>Name of the file a skin was open with.</summary>
+    public static string? FileOf(string skinsFolder, string config, int number)
+    {
+        string folder = Path.Combine(skinsFolder, config.Replace('\\', Path.DirectorySeparatorChar));
+        return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.ini").Order(StringComparer.OrdinalIgnoreCase).Select(f => Path.GetFileName(f)!).ElementAtOrDefault(number - 1) : null;
+    }
+
     /// <summary>What is behind what, on the same level: panels, then the planet, then the rest.</summary>
     public static int Order(Piece p) => p.Kind switch { PieceKind.Panel => 0, PieceKind.Planet => 1, _ => 2 };
 
@@ -243,7 +288,7 @@ public static class Dashboard
         string ini = Path.Combine(rainmeterData, "Rainmeter.ini");
         string text = System.IO.File.ReadAllText(ini);
         string? saved = null;
-        if (!Regex.IsMatch(text, @"\[SensorPlus\\(Planet|Pieces\\\d\d)\]\s*Active=[1-9]", RegexOptions.IgnoreCase))
+        if (!Regex.IsMatch(text, @"\[SensorPlus\\Pieces\\\d\d\]\s*Active=[1-9]", RegexOptions.IgnoreCase))
         {
             saved = Save(rainmeterData, now, english);
         }

@@ -21,7 +21,7 @@ Start-Process $exe
 for ($i = 0; $i -lt 30 -and -not (Test-Path "$data\Rainmeter.ini"); $i++) { Start-Sleep 1 }
 Start-Sleep 5
 Write-Host "Rainmeter $((Get-Process Rainmeter).Path | ForEach-Object { (Get-Item $_).VersionInfo.FileVersion })"
-$skins = ((Get-Content "$data\Rainmeter.ini") -match '^SkinPath=')[0].Substring(9)
+$skins = ((Get-Content "$data\Rainmeter.ini") -match '^SkinPath=')[0].Substring(9).TrimEnd('\')
 Write-Host "skins: $skins"
 New-Item -ItemType Directory -Force "$data\Plugins" | Out-Null
 Copy-Item "$Tests\plugin\x64\SensorPlus.dll" "$data\Plugins\"
@@ -127,4 +127,50 @@ Stop-Process -Id $program.Id -Force
 Start-Sleep 2
 Shot "editor-desktop"
 Write-Host "ok    the editor puts the dashboard on Rainmeter and adds a piece to it"
+
+# the dashboard of before the editor is on the screen: the program goes straight to its pieces, and removing one is enough to make it theirs
+Remove-Item "$env:LOCALAPPDATA\Sensor-Plus\settings.json" -Force
+foreach ($old in "Planet", "Network", "Clock beside") {
+    $folder = if ($old -eq "Clock beside") { "$skins\Others\Clock" } else { "$skins\SensorPlus\$old" }
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    "[Rainmeter]`r`nUpdate=1000`r`n[T]`r`nMeter=String`r`nText=$old`r`nFontColor=255,255,255`r`n" | Set-Content "$folder\$($old.Split(' ')[0]).ini" -Encoding ascii
+}
+New-Item -ItemType Directory -Force "$data\Layouts\Old" | Out-Null
+$ini = (Get-Content "$data\Rainmeter.ini" -Raw) -replace '(\[SensorPlus\\Pieces\\\d\d\]\s+Active=)1', '${1}0'
+$ini += "`r`n[SensorPlus\Planet]`r`nActive=1`r`nWindowX=657`r`nWindowY=600`r`n[SensorPlus\Network]`r`nActive=1`r`nWindowX=1650`r`nWindowY=822`r`n[Others\Clock]`r`nActive=1`r`nWindowX=40`r`nWindowY=40`r`n"
+$ini | Set-Content "$data\Layouts\Old\Rainmeter.ini" -Encoding unicode
+Start-Process $exe -ArgumentList '!RefreshApp'
+Start-Sleep 5
+Start-Process $exe -ArgumentList '!LoadLayout "Old"'
+Start-Sleep 12
+$program = Start-Process (Get-ChildItem editor -Recurse -Filter Sensor-Plus.exe).FullName -PassThru
+Start-Sleep 25
+$program.Refresh()
+$window = [System.Windows.Automation.AutomationElement]::FromHandle($program.MainWindowHandle)
+Press "Dashboard"
+Start-Sleep 3
+Shot "old-1"
+Press "Remove Network"
+Start-Sleep 12
+Shot "old-2"
+Press "Remove Volume"
+Press "Remove Others\Clock"
+Start-Sleep 12
+Shot "old-3"
+$now = Get-Content "$data\Rainmeter.ini" -Raw
+$open = [regex]::Matches($now, '\[SensorPlus\\Pieces\\\d\d\]\s+Active=1').Count
+$board = (Get-Content "$env:LOCALAPPDATA\Sensor-Plus\settings.json" -Raw | ConvertFrom-Json).Board
+$names = @($board.Pieces.Kind)
+Write-Host "old dashboard: $($board.Pieces.Count) pieces ($names), $open open in Rainmeter"
+if ($now -match '\[SensorPlus\\(Planet|Network)\]\s+Active=1') { throw "the old skins are still open" }
+if ($open -lt 2 -or $open -ne $board.Pieces.Count) { throw "the pieces did not take the place of the old dashboard" }
+if ($names -contains "Network" -or $names -contains "Volume") { throw "the removed pieces are still there" }
+if ($now -match '\[Others\\Clock\]\s+Active=1') { throw "the skin of others was not closed" }
+Press "Put back Others\Clock"
+Start-Sleep 12
+if ((Get-Content "$data\Rainmeter.ini" -Raw) -notmatch '\[Others\\Clock\]\s+Active=1') { throw "the skin of others was not put back" }
+$crash = "$env:LOCALAPPDATA\Sensor-Plus\crash.log"
+if (Test-Path $crash) { Get-Content $crash; throw "crash" }
+Stop-Process -Id $program.Id -Force
+Write-Host "ok    the dashboard already on the screen is changed piece by piece, and the skins beside it too"
 Stop-Process -Name Rainmeter -Force

@@ -45,6 +45,9 @@ internal sealed class RainmeterManager
 
     public Control View { get; }
 
+    /// <summary>To the page where the dashboard is changed piece by piece.</summary>
+    public event Action? Edit;
+
     /// <summary>Rainmeter was just installed, or found.</summary>
     public event Action? Changed;
 
@@ -76,6 +79,9 @@ internal sealed class RainmeterManager
         load.Children.Add(_layouts);
         load.Children.Add(Look.Button(L.T("Carica", "Load"), LoadLayout).At(1));
         _whenThere = Look.Column(12, _start,
+            Look.Column(8, Look.Text(L.T("La plancia di Sensor Plus", "The dashboard of Sensor Plus"), "h2"),
+                Look.Text(L.T("Aggiungi, togli e sposta ogni suo pezzo nella pagina Plancia.", "Add, remove and move each of its pieces in the Dashboard page."), "dim", true),
+                Look.Buttons(Look.Button(L.T("Modifica la plancia", "Change the dashboard"), () => Edit?.Invoke(), "primary"))),
             Look.Column(8, Look.Text(L.T("Disposizioni", "Layouts"), "h2"),
                 Look.Text(L.T("Quali skin sono aperte e dove. Se ne possono tenere più d'una.", "Which skins are open and where. You can keep more than one."), "dim", true), load, save));
         StackPanel left = Look.Column(12,

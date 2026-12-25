@@ -71,6 +71,7 @@ internal sealed class RainmeterPage : IPage
         g.Children.Add(Look.Card(left));
         g.Children.Add(Look.Card(new ScrollViewer { Content = right, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }).At(1));
         _manager.Changed += Plugin;
+        _manager.Edit += () => window.Go(5);
         _data = g;
         _tabs = [Look.Button(L.T("Gestione", "Manage"), () => Tab(0), "chip"), Look.Button(L.T("Dati per le skin", "Data for the skins"), () => Tab(1), "chip")];
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 12, Margin = new Thickness(16) };

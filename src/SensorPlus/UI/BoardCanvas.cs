@@ -23,6 +23,7 @@ internal sealed class BoardCanvas : Control
     private SKImage? _back;
     private DateTime _drawn = DateTime.UtcNow;
     private int? _over;
+    private int? _onCross;
     private (Point From, Piece Piece, Piece Before, bool Size)? _drag;
     private readonly List<(bool Vertical, double At)> _guides = [];
 
@@ -38,6 +39,12 @@ internal sealed class BoardCanvas : Control
 
     /// <summary>A drag goes on (false) or ended (true).</summary>
     public event Action<Piece, bool>? Moved;
+
+    /// <summary>The cross of a piece was pressed.</summary>
+    public event Action<Piece>? Crossed;
+
+    /// <summary>The right button, on a piece or on none, with the place in points of the board.</summary>
+    public event Action<Piece?, Point>? Asked;
 
     /// <summary>Just before a drag changes something.</summary>
     public event Action? Starting;
@@ -137,6 +144,19 @@ internal sealed class BoardCanvas : Control
         }
     }
 
+    /// <summary>Shows which one it is, without choosing it: the mouse is on its name in the list.</summary>
+    public void Point(int? slot)
+    {
+        _over = slot;
+        InvalidateVisual();
+    }
+
+    /// <summary>A piece just made follows the mouse until it is let go.</summary>
+    public void Grab(Piece p, Point at) => _drag = (at, p, p.Copy(), false);
+
+    /// <summary>The same place, in points of the board.</summary>
+    public (int X, int Y) OnBoard(Point p) => ((int)Math.Round(p.X / Zoom), (int)Math.Round(p.Y / Zoom));
+
     public Scene SceneOf(Piece p)
     {
         Scenes();
@@ -192,6 +212,17 @@ internal sealed class BoardCanvas : Control
             g.DrawRectangle(new SolidColorBrush(Color.Parse("#2D7FF9"), .07), new Pen(Look.Accent, 1.5), r, 5, 5);
             g.DrawEllipse(Brushes.White, new Pen(Look.Accent, 2), Corner(it), 5, 5);
         }
+        if (Editable && _drag == null)
+        {
+            foreach (Piece p in _board.Pieces.Where(p => p.Slot == _over || p.Slot == Chosen))
+            {
+                Point x = Cross(p);
+                g.DrawEllipse(new SolidColorBrush(Color.Parse(p.Slot == _onCross ? "#E5484D" : "#30363D")), new Pen(Brushes.White, 1.5), x, 9, 9);
+                var line = new Pen(Brushes.White, 1.8, null, PenLineCap.Round);
+                g.DrawLine(line, x + new Point(-3.2, -3.2), x + new Point(3.2, 3.2));
+                g.DrawLine(line, x + new Point(-3.2, 3.2), x + new Point(3.2, -3.2));
+            }
+        }
         var guide = new Pen(new SolidColorBrush(Color.Parse("#FF5FA2"), .9), 1, new DashStyle([4, 3], 0));
         foreach ((bool vertical, double at) in _guides)
         {
@@ -231,6 +262,20 @@ internal sealed class BoardCanvas : Control
         return new Point(Math.Min(r.Right, Bounds.Width - 6), Math.Min(r.Bottom, Bounds.Height - 6));
     }
 
+    /// <summary>Where the cross is: top right, or top left on a piece so low that the grip is there.</summary>
+    internal Point Cross(Piece p)
+    {
+        Rect r = Place(p);
+        double y = Math.Clamp(r.Top, 11, Math.Max(11, Bounds.Height - 11));
+        Point grip = Corner(p);
+        double x = Math.Clamp(r.Right, 11, Math.Max(11, Bounds.Width - 11));
+        return new Point(Math.Abs(grip.Y - y) < 18 && Math.Abs(grip.X - x) < 18 ? Math.Clamp(r.Left, 11, Math.Max(11, Bounds.Width - 11)) : x, y);
+    }
+
+    /// <summary>The piece whose cross is under the mouse: only of those that show one.</summary>
+    internal Piece? OnCross(Point p) => _board.Pieces.Where(x => x.Slot == Chosen || x.Slot == _over).OrderBy(x => x.Slot != Chosen)
+        .FirstOrDefault(x => Math.Abs(Cross(x).X - p.X) <= 10 && Math.Abs(Cross(x).Y - p.Y) <= 10);
+
     private Piece? At(Point p)
     {
         // the smallest one under the point: a planet does not hide the ring on it; panels last
@@ -246,7 +291,17 @@ internal sealed class BoardCanvas : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (Editable && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        PointerPointProperties button = e.GetCurrentPoint(this).Properties;
+        if (Editable && button.IsRightButtonPressed && _drag == null)
+        {
+            Focus();
+            Point at = e.GetPosition(this);
+            Piece? it = At(at);
+            Choose(it?.Slot);
+            Asked?.Invoke(it, at);
+            e.Handled = true;
+        }
+        else if (Editable && button.IsLeftButtonPressed)
         {
             Focus();
             Press(e.GetPosition(this));
@@ -268,6 +323,13 @@ internal sealed class BoardCanvas : Control
             Drag(p, e.KeyModifiers.HasFlag(KeyModifiers.Alt));
             return;
         }
+        if (OnCross(p) is { } crossed)
+        {
+            _onCross = crossed.Slot;
+            Cursor = new Cursor(StandardCursorType.Hand);
+            return;
+        }
+        _onCross = null;
         bool corner = OnCorner(p, out _);
         Piece? over = At(p);
         _over = over?.Slot;
@@ -277,7 +339,7 @@ internal sealed class BoardCanvas : Control
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        _over = null;
+        _over = _onCross = null;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -295,6 +357,12 @@ internal sealed class BoardCanvas : Control
 
     internal void Press(Point p)
     {
+        if (OnCross(p) is { } crossed)
+        {
+            _over = _onCross = null;
+            Crossed?.Invoke(crossed);
+            return;
+        }
         if (OnCorner(p, out Piece held))
         {
             _drag = (p, held, held.Copy(), true);

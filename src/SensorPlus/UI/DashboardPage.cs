@@ -48,6 +48,8 @@ internal sealed class DashboardPage : IPage
     private bool _onPanel;
     private bool _busy;
     private bool _unsaved;
+    private bool _fixed;
+    private readonly List<(string Config, int Number, bool Open)> _others = [];
     private string _signature = "";
     private DateTime _iniTime;
     private DateTime _quiet;
@@ -79,7 +81,7 @@ internal sealed class DashboardPage : IPage
         _install = Look.Button(L.T("Usa Rainmeter", "Use Rainmeter"), Install);
         _monitor = Look.Button("", () => Chooser());
         ToolTip.SetTip(_monitor, L.T("Cambia schermo, dimensioni e sfondo", "Change screen, size and background"));
-        _back = Look.Button(L.T("Torna a prima", "Go back"), Back);
+        _back = Look.Button(L.T("Rimetti il Rainmeter di prima", "Put the old Rainmeter back"), Back);
         ToolTip.SetTip(_back, L.T("Ricarica la disposizione di Rainmeter salvata prima della plancia", "Loads the Rainmeter layout saved before the dashboard"));
         _undo = Look.Button("↶", () => Travel(_past, _future), "icon");
         _redo = Look.Button("↷", () => Travel(_future, _past), "icon");
@@ -176,6 +178,8 @@ internal sealed class DashboardPage : IPage
             VerticalAlignment = VerticalAlignment.Top,
         };
         Canvas.Picked += Details;
+        Canvas.Crossed += Remove;
+        Canvas.Asked += Menu;
         Canvas.Starting += () => Remember(null);
         Canvas.Moved += (p, end) =>
         {
@@ -330,6 +334,7 @@ internal sealed class DashboardPage : IPage
                     {
                         Follow(text);
                     }
+                    Around(text);
                 }
                 else if (time != _iniTime)
                 {
@@ -350,17 +355,22 @@ internal sealed class DashboardPage : IPage
         _onRainmeter = on;
         _onPanel = Preview ? _onPanel : _window.Panel?.On == true;
         bool away = _onPanel && !Preview && _window.Panel?.Visible != true;
-        _install.IsVisible = !on;
-        _show.IsVisible = !_onPanel;
+        _install.IsVisible = !on && !_fixed;
+        if (_fixed && (on || _onPanel))
+        {
+            _fixed = false;
+            Details();
+        }
+        _show.IsVisible = !_onPanel && !_fixed;
         _hide.IsVisible = _onPanel;
         _unlock.IsVisible = on;
-        _live.IsVisible = on || _onPanel;
+        _live.IsVisible = on || _onPanel || _fixed;
         if (_onPanel && !Preview)
         {
             _back.IsVisible = saved != null && RainmeterLink.Open && WindowsTools.LayoutExists(saved);
         }
         string? problem = on ? _link?.Problem : away ? L.T("Schermo non collegato", "Screen not connected") : null;
-        _liveText.Text = problem ?? "●  " + (on ? L.T("Dal vivo su Rainmeter", "Live on Rainmeter") : L.T("Dal vivo sullo schermo", "Live on the screen"));
+        _liveText.Text = problem ?? "●  " + (_fixed ? L.T("Già sullo schermo", "Already on the screen") : on ? L.T("Dal vivo su Rainmeter", "Live on Rainmeter") : L.T("Dal vivo sullo schermo", "Live on the screen"));
         _liveText.Foreground = problem != null ? Look.Warn : Look.Good;
     }
 
@@ -405,6 +415,15 @@ internal sealed class DashboardPage : IPage
     private void First(IReadOnlyList<SensorState> all)
     {
         Board? saved = _window.Engine.Ask(s => s.Board?.Copy());
+        if (saved == null && Already() is { } there)
+        {
+            // it is on the screen already: straight to its pieces, with nothing to ask
+            _fixed = true;
+            _view.Content = _editor;
+            Begin(there, all);
+            Details();
+            return;
+        }
         if (saved == null)
         {
             // never done before: it asks which screen it is for
@@ -416,6 +435,91 @@ internal sealed class DashboardPage : IPage
         }
         Displays.Follow(saved, Monitors);
         Begin(saved, all);
+    }
+
+    /// <summary>For the preview tool: the old dashboard is on this monitor, with a skin of others.</summary>
+    internal static Area? PretendFixed { get; set; }
+
+    /// <summary>The dashboard of before the editor, when it is the one on the screen: the same drawing, made of pieces.</summary>
+    private Board? Already()
+    {
+        Area? screen = PretendFixed;
+        (string? cpu, List<(string Sensor, string Name)> fans) old = (null, []);
+        if (!Preview && OperatingSystem.IsWindows() && WindowsTools.RainmeterFound() && RainmeterLink.Open)
+        {
+            try
+            {
+                screen = Core.Dashboard.Fixed(File.ReadAllText(Path.Combine(WindowsTools.RainmeterData, "Rainmeter.ini")), Monitors);
+                old = screen == null ? old : WindowsTools.OldDashboard();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+        if (screen == null)
+        {
+            return null;
+        }
+        if (Preview)
+        {
+            _others.AddRange([(@"Ageo\Time and Date", 1, true), (@"Ageo\Time Of Day", 1, false)]);
+        }
+        var board = new Board { Left = screen.Left, Top = screen.Top, Width = screen.Width, Height = screen.Height, Screen = screen, Model = "planet" };
+        int fans = 0;
+        foreach (Piece p in BoardModels.Make("planet", BoardSensors.For(Sensors, old.cpu), L.English, screen.Width, screen.Height))
+        {
+            if (p.Kind == PieceKind.Fan && old.fans.ElementAtOrDefault(fans++) is { Sensor: not null } fan && Sensors.Any(x => x.Raw.Id == fan.Sensor))
+            {
+                // the fans it shows now, with their names
+                (p.Sensor, p.Label) = (fan.Sensor, fan.Name.Length > 0 ? fan.Name : p.Label);
+            }
+            board.Add(p);
+        }
+        return board;
+    }
+
+    /// <summary>The first change to the old dashboard: its pieces take its place on the screen.</summary>
+    private void TakeOver()
+    {
+        if (_fixed)
+        {
+            _fixed = false;
+            Install();
+        }
+    }
+
+    /// <summary>Skins of others on the same monitor, open now or closed from here.</summary>
+    private void Around(string ini)
+    {
+        Area screen = _board!.Screen ?? new Area(_board.Left, _board.Top, _board.Width, _board.Height);
+        List<(string Config, int Number)> open = Core.Dashboard.Others(ini, screen, Monitors, WindowsTools.SkinsFolder());
+        List<(string Config, int Number, bool Open)> now = [.. open.Select(o => (o.Config, o.Number, true)), .. _others.Where(o => !o.Open && open.All(x => x.Config != o.Config))];
+        if (!now.SequenceEqual(_others))
+        {
+            _others.Clear();
+            _others.AddRange(now);
+            if (Canvas.Chosen == null)
+            {
+                Details();
+            }
+        }
+    }
+
+    private void Turn((string Config, int Number, bool Open) skin)
+    {
+        if (!Preview)
+        {
+            string? file = Core.Dashboard.FileOf(WindowsTools.SkinsFolder(), skin.Config, skin.Number);
+            _quiet = DateTime.UtcNow.AddSeconds(12);
+            if (!RainmeterLink.Send(skin.Open || file == null ? $"!DeactivateConfig \"{skin.Config}\"" : $"!ActivateConfig \"{skin.Config}\" \"{file}\""))
+            {
+                Tell(L.T("Rainmeter è chiuso.", "Rainmeter is closed."), false);
+                return;
+            }
+        }
+        _others[_others.IndexOf(skin)] = skin with { Open = !skin.Open };
+        Details();
     }
 
     private void Begin(Board board, IReadOnlyList<SensorState> all)
@@ -462,6 +566,7 @@ internal sealed class DashboardPage : IPage
                 return;
             }
             Board then = c.Result;
+            _fixed = false;
             if (_board == null)
             {
                 Begin(then, Sensors);
@@ -526,19 +631,155 @@ internal sealed class DashboardPage : IPage
         _stage.MaxHeight = wide ? Math.Max(150, _body.Bounds.Height - 190) : double.PositiveInfinity;
     }
 
+    private static readonly PieceKind[] Kinds = [PieceKind.Gauge, PieceKind.Ring, PieceKind.Value, PieceKind.Bar, PieceKind.Graph, PieceKind.Fan, PieceKind.Planet, PieceKind.Clock,
+        PieceKind.Music, PieceKind.Volume, PieceKind.Network, PieceKind.Text, PieceKind.Panel];
+
     private void Palettes()
     {
         var chips = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
-        foreach (PieceKind k in new[] { PieceKind.Gauge, PieceKind.Ring, PieceKind.Value, PieceKind.Bar, PieceKind.Graph, PieceKind.Fan, PieceKind.Planet, PieceKind.Clock, PieceKind.Music, PieceKind.Volume, PieceKind.Network, PieceKind.Text, PieceKind.Panel })
+        foreach (PieceKind k in Kinds)
         {
-            PieceKind kind = k;
-            chips.Children.Add(Look.Button("+ " + KindName(k), () => Add(kind), "chip"));
+            chips.Children.Add(Chip(k));
         }
         _palette.Child = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = Look.Column(10, Look.Text(L.T("Aggiungi un pezzo", "Add a piece"), "h2"), chips),
+            Content = Look.Column(10, Look.Text(L.T("Aggiungi un pezzo", "Add a piece"), "h2"),
+                Look.Text(L.T("Premi, o trascinalo dove lo vuoi.", "Press it, or drag it where you want it."), "dim", true), chips),
         };
+    }
+
+    /// <summary>Pressed, the piece goes where there is room; dragged on the picture, where the mouse is.</summary>
+    private Button Chip(PieceKind k)
+    {
+        Point? from = null;
+        Piece? made = null;
+        bool dragged = false;
+        Button b = null!;
+        b = Look.Button("+ " + KindName(k), () =>
+        {
+            if (!dragged)
+            {
+                Add(k);
+            }
+            dragged = false;
+        }, "chip");
+        b.AddHandler(InputElement.PointerPressedEvent, (_, e) => (from, made, dragged) = (e.GetPosition(b), null, false), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        b.AddHandler(InputElement.PointerMovedEvent, (_, e) =>
+        {
+            if (from is not { } start || _board == null)
+            {
+                return;
+            }
+            Point way = e.GetPosition(b) - start;
+            if (!dragged && Math.Abs(way.X) + Math.Abs(way.Y) < 8)
+            {
+                return;
+            }
+            dragged = true;
+            b.Cursor = new Cursor(StandardCursorType.DragCopy);
+            Point at = e.GetPosition(Canvas);
+            if (made == null && new Rect(Canvas.Bounds.Size).Contains(at))
+            {
+                made = Drop(k, at);
+                if (made != null)
+                {
+                    // hanging from the mouse by its middle, also where it is still half outside
+                    Scene s = Canvas.SceneOf(made);
+                    (int x, int y) = Canvas.OnBoard(at);
+                    (made.X, made.Y) = (x - s.PixelWidth / 2, y - s.PixelHeight / 2);
+                    Canvas.Grab(made, at);
+                }
+            }
+            if (made != null)
+            {
+                Canvas.Drag(at, e.KeyModifiers.HasFlag(KeyModifiers.Alt));
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, true);
+        void End()
+        {
+            from = null;
+            b.Cursor = Cursor.Default;
+            if (made != null)
+            {
+                made = null;
+                Canvas.Drop();
+            }
+        }
+        b.AddHandler(InputElement.PointerReleasedEvent, (_, _) => End(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        b.PointerCaptureLost += (_, _) => End();
+        return b;
+    }
+
+    /// <summary>A new piece with its middle at this point of the picture.</summary>
+    internal Piece? Drop(PieceKind k, Point at)
+    {
+        (int x, int y) = Canvas.OnBoard(at);
+        var p = new Piece { Kind = k };
+        return Add(p, true, (x, y)) ? p : null;
+    }
+
+    /// <summary>The right button.</summary>
+    private void Menu(Piece? it, Point at)
+    {
+        var menu = new MenuFlyout();
+        MenuItem Item(string text, Action? done, IEnumerable<MenuItem>? more = null)
+        {
+            var i = new MenuItem { Header = text };
+            if (done != null)
+            {
+                i.Click += (_, _) => done();
+            }
+            foreach (MenuItem m in more ?? [])
+            {
+                i.Items.Add(m);
+            }
+            return i;
+        }
+        if (it != null)
+        {
+            menu.Items.Add(Item(L.T("Togli", "Remove") + "  (" + L.T("Canc", "Del") + ")", () => Remove(it)));
+            menu.Items.Add(Item(L.T("Duplica", "Duplicate") + "  (Ctrl+D)", () => Duplicate(it)));
+            if (Looks(it).Length > 0)
+            {
+                menu.Items.Add(Item(L.T("Cambia aspetto", "Change its look"), null, Looks(it).Where(k => k != it.Kind).Select(k => Item(KindName(k), () => Become(it, k)))));
+            }
+        }
+        else
+        {
+            menu.Items.Add(Item(L.T("Aggiungi qui", "Add here"), null, Kinds.Select(k => Item(KindName(k), () => Drop(k, at)))));
+            menu.Items.Add(Item(L.T("Togli tutto", "Remove everything"), Empty));
+        }
+        menu.ShowAt(Canvas, true);
+    }
+
+    /// <summary>The ways to show the same sensor.</summary>
+    private static PieceKind[] Looks(Piece p) => p.Kind is PieceKind.Gauge or PieceKind.Ring or PieceKind.Value or PieceKind.Bar or PieceKind.Graph && p.Sensor != null
+        ? p.Sensor is "ram" or "vram" ? [PieceKind.Gauge, PieceKind.Ring, PieceKind.Value, PieceKind.Bar] : [PieceKind.Gauge, PieceKind.Ring, PieceKind.Value, PieceKind.Bar, PieceKind.Graph] : [];
+
+    internal void Become(Piece p, PieceKind k)
+    {
+        Scene old = Canvas.SceneOf(p);
+        (int x, int y) = (p.X + old.PixelWidth / 2, p.Y + old.PixelHeight / 2);
+        Edit(p, null, n =>
+        {
+            (n.Kind, n.Width, n.Height, n.Drive, n.Second, n.Flip, n.Min, n.Max) = (k, 0, 0, null, null, false, null, null);
+            Middle(n, new Maker(_board!, Sensors, L.English).Make(n), x, y);
+        });
+        Details();
+    }
+
+    private void Empty()
+    {
+        if (_board is { Pieces.Count: > 0 })
+        {
+            Remember(null);
+            Board then = _board.Copy();
+            then.Pieces.Clear();
+            Canvas.Choose(null);
+            Replace(then);
+            Save();
+        }
     }
 
     // --- changes
@@ -681,6 +922,7 @@ internal sealed class DashboardPage : IPage
     {
         _unsaved = true;
         Later();
+        TakeOver();
     }
 
     private void Edit(Piece p, string? reason, Action<Piece> change)
@@ -767,11 +1009,15 @@ internal sealed class DashboardPage : IPage
         }, false);
     }
 
-    private void Add(Piece p, bool choose)
+    /// <summary>With its middle here, and all of it inside when it fits.</summary>
+    private void Middle(Piece p, Scene s, int x, int y) => (p.X, p.Y) = (Math.Clamp(x - s.PixelWidth / 2, 0, Math.Max(0, _board!.Width - s.PixelWidth)), Math.Clamp(y - s.PixelHeight / 2, 0, Math.Max(0, _board.Height - s.PixelHeight)));
+
+    /// <summary>At: where its middle goes; else where there is room.</summary>
+    private bool Add(Piece p, bool choose, (int X, int Y)? at = null)
     {
         if (_board == null)
         {
-            return;
+            return false;
         }
         BoardSensors usual = BoardSensors.For(Sensors);
         if (choose)
@@ -804,15 +1050,24 @@ internal sealed class DashboardPage : IPage
             }
         }
         Remember(null);
-        (p.X, p.Y) = Free(p);
+        if (at is { } middle)
+        {
+            Scene s = new Maker(_board, Sensors, L.English).Make(p);
+            Middle(p, s, middle.X, middle.Y);
+        }
+        else
+        {
+            (p.X, p.Y) = Free(p);
+        }
         if (_board.Add(p) == null)
         {
             Tell(L.T($"Una plancia può avere al massimo {Piece.Most} pezzi.", $"A dashboard can have {Piece.Most} pieces at most."), false);
-            return;
+            return false;
         }
         Soon(p.Slot);
         Save();
         Canvas.Choose(p.Slot);
+        return true;
     }
 
     /// <summary>First room without other pieces, else the middle.</summary>
@@ -850,6 +1105,7 @@ internal sealed class DashboardPage : IPage
         Canvas.Choose(null);
         Canvas.Show(_board, Sensors);
         Save();
+        Details();
     }
 
     private void Duplicate(Piece p)
@@ -931,19 +1187,98 @@ internal sealed class DashboardPage : IPage
         }
     }
 
+    private string NameOf(Piece p)
+    {
+        string? about = p.Kind switch
+        {
+            PieceKind.Ring when p.Drive != null => p.Drive,
+            PieceKind.Planet or PieceKind.Panel or PieceKind.Music or PieceKind.Clock or PieceKind.Volume or PieceKind.Network => null,
+            _ => p.Label ?? (p.Sensor is "ram" or "vram" ? p.Sensor.ToUpperInvariant() : Sensors.FirstOrDefault(s => s.Raw.Id == p.Sensor)?.Name),
+        };
+        if (p.Kind == PieceKind.Text && !string.IsNullOrWhiteSpace(about))
+        {
+            return about;
+        }
+        return KindName(p.Kind) + (string.IsNullOrWhiteSpace(about) || about == KindName(p.Kind) ? "" : "  " + about);
+    }
+
+    /// <summary>With no piece chosen: all of them, each with what takes it off.</summary>
+    private Control List()
+    {
+        Border Entry(string name, string button, string tip, Action press, Action? choose, int? slot, bool faint = false)
+        {
+            TextBlock text = Look.Text(name, faint ? "dim" : null);
+            text.VerticalAlignment = VerticalAlignment.Center;
+            text.TextTrimming = TextTrimming.CharacterEllipsis;
+            Button b = Look.Button(button, press, "chip");
+            ToolTip.SetTip(b, tip);
+            Avalonia.Automation.AutomationProperties.SetName(b, tip);
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
+            g.Children.Add(text);
+            g.Children.Add(b.At(1));
+            var row = new Border { Child = g, Width = 236, Padding = new Thickness(10, 3, 3, 3), CornerRadius = new CornerRadius(8), Background = Look.Back };
+            ToolTip.SetTip(text, name);
+            if (choose != null)
+            {
+                row.Cursor = new Cursor(StandardCursorType.Hand);
+                row.PointerPressed += (_, _) => choose();
+                row.PointerEntered += (_, _) => Canvas.Point(slot);
+                row.PointerExited += (_, _) => Canvas.Point(null);
+            }
+            return row;
+        }
+        string off = L.T("Togli", "Remove");
+        var pieces = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
+        foreach (Piece p in _board?.Pieces ?? [])
+        {
+            Piece it = p;
+            string name = NameOf(p);
+            pieces.Children.Add(Entry(name, off, off + " " + name, () => Remove(it), () =>
+            {
+                Canvas.Choose(it.Slot);
+                Canvas.Focus();
+            }, it.Slot));
+        }
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        head.Children.Add(Look.Text(L.T("Pezzi sulla plancia", "Pieces on the dashboard") + $"  {_board?.Pieces.Count ?? 0}", "h2"));
+        Button all = Look.Button(L.T("Togli tutto", "Remove everything"), Empty, "chip");
+        all.IsVisible = _board is { Pieces.Count: > 0 };
+        head.Children.Add(all.At(1));
+        StackPanel column = Look.Column(10, head);
+        if (_fixed)
+        {
+            TextBlock note = Look.Text(L.T("È la plancia che hai già sullo schermo. Alla prima modifica diventa a pezzi anche lì; la disposizione di adesso viene salvata.",
+                "It is the dashboard you already have on the screen. At the first change it becomes made of pieces there too; the layout of now is saved."), null, true);
+            note.Foreground = Look.Good;
+            column.Children.Add(note);
+        }
+        column.Children.Add(Look.Text(L.T("Trascina per spostare, la X toglie, il tasto destro apre il menu. Ctrl+Z annulla.",
+            "Drag to move, the X removes, the right button opens the menu. Ctrl+Z goes back."), "dim", true));
+        column.Children.Add(pieces);
+        if (_others.Count > 0)
+        {
+            var skins = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
+            foreach ((string Config, int Number, bool Open) o in _others)
+            {
+                string does = o.Open ? off : L.T("Rimetti", "Put back");
+                skins.Children.Add(Entry(o.Config, does, does + " " + o.Config, () => Turn(o), null, null, !o.Open));
+            }
+            column.Children.Add(Look.Text(L.T("Altre skin di Rainmeter su questo schermo", "Other Rainmeter skins on this screen"), "h2"));
+            column.Children.Add(skins);
+        }
+        return new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 14, 0), Margin = new Thickness(0, 0, -14, 0), Content = column };
+    }
+
     private void Details()
     {
         _places = null;
         if (_board?.Pieces.FirstOrDefault(p => p.Slot == Canvas.Chosen) is not { } p)
         {
-            _details.Child = Look.Column(8, Look.Text(L.T("Scegli un pezzo", "Choose a piece"), "h2"),
-                Look.Text(L.T("Trascinalo per spostarlo: si aggancia agli altri, con Alt resta libero. Il pallino nell'angolo lo ingrandisce.",
-                    "Drag it to move it: it snaps to the others, with Alt it stays free. The dot in the corner makes it larger."), "dim", true),
-                Look.Text(L.T("Frecce: un punto alla volta, con Maiusc dieci. Canc toglie, Ctrl+D duplica, Ctrl+Z annulla.",
-                    "Arrows: a point at a time, with Shift ten. Del removes, Ctrl+D duplicates, Ctrl+Z goes back."), "dim", true));
+            _details.Child = List();
             return;
         }
         _filling = true;
+        bool narrow = _body.Tag as string == "tall";
         var rows = new WrapPanel { ItemSpacing = 12, LineSpacing = 10 };
         void Row(string label, Control c, double width)
         {
@@ -1008,6 +1343,17 @@ internal sealed class DashboardPage : IPage
                 x.Sensor = BoardSensors.For(Sensors).Disks.FirstOrDefault(d => d.Drive == x.Drive).Temperature ?? x.Sensor;
             });
             Row(L.T("Spazio del disco", "Room of the disk"), drives, 130);
+        }
+        if (Looks(p) is { Length: > 0 } looks)
+        {
+            var look = new ComboBox();
+            foreach (PieceKind other in looks)
+            {
+                look.Items.Add(new ComboBoxItem { Content = KindName(other), Tag = other });
+            }
+            look.SelectedIndex = Array.IndexOf(looks, k);
+            look.SelectionChanged += (_, _) => Become(p, looks[look.SelectedIndex]);
+            Row(L.T("Aspetto", "Look"), look, 130);
         }
         if (sensor)
         {
@@ -1082,10 +1428,22 @@ internal sealed class DashboardPage : IPage
         }
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         head.Children.Add(Look.Text(KindName(k), "h2"));
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var buttons = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
+        buttons.Children.Add(Look.Button(L.T("Tutti i pezzi", "All the pieces"), () => Canvas.Choose(null), "chip"));
         buttons.Children.Add(Look.Button(L.T("Duplica", "Duplicate"), () => Duplicate(p), "chip"));
         buttons.Children.Add(Look.Button(L.T("Togli", "Remove"), () => Remove(p), "chip"));
-        head.Children.Add(buttons.At(1));
+        if (narrow)
+        {
+            // three buttons do not fit beside the name in the narrow column
+            head.RowDefinitions = new RowDefinitions("Auto,Auto");
+            head.RowSpacing = 8;
+            Grid.SetColumnSpan(buttons, 2);
+            head.Children.Add(buttons.At(0, 1));
+        }
+        else
+        {
+            head.Children.Add(buttons.At(1));
+        }
         _filling = false;
         _details.Child = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 14, 0), Margin = new Thickness(0, 0, -14, 0), Content = Look.Column(10, head, rows) };
         _sizes[p.Slot] = $"{p.Scale}|{p.Width}|{p.Height}";
@@ -1275,7 +1633,15 @@ internal sealed class DashboardPage : IPage
             });
             _onDesk.Clear();
             _onDesk.UnionWith(_board.Pieces.Select(p => p.Slot));
-            _iniTime = _quiet = default;
+            for (int i = 0; i < _others.Count; i++)
+            {
+                // closed because under the dashboard: it can be put back from the list
+                _others[i] = closed.Contains(_others[i].Config) ? _others[i] with { Open = false } : _others[i];
+            }
+            // the next change can come before Rainmeter writes that the pieces are open: until then they are taken as open
+            _onRainmeter = loaded;
+            _iniTime = default;
+            _quiet = loaded ? DateTime.UtcNow.AddSeconds(12) : default;
             string text = loaded ? L.T("La plancia è sul desktop: ogni modifica si vede subito.", "The dashboard is on the desktop: every change is seen at once.")
                 : L.T("Plancia pronta, ma Rainmeter è chiuso: aprilo e premi di nuovo il pulsante.", "Dashboard ready, but Rainmeter is closed: open it and press the button again.");
             if (saved != null)

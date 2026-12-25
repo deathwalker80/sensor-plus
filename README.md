@@ -6,7 +6,7 @@ SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWal
 It also has a dashboard of its own, for the desktop or for a small screen of any size, with an editor, and a web page that shows the
 health of the PC to the browsers of the local network.
 
-**Status: 0.1.6. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+**Status: 0.1.7. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Fan control is off until you turn it on, and has not been tried on
 a real motherboard yet. The dashboard and the setup of Rainmeter were tried on a test Windows with one screen; the comparison with
@@ -58,6 +58,9 @@ once, so a small screen inside the case is set up from the window of the program
 - The size can be the whole screen or a part of it.
 - Pieces: planet, gauge, ring, number, bar, graph, fan, network, music, volume, clock, text, panel. Up to 48.
 - Drag to move (they snap to each other; Alt to stay free), the dot in the corner to resize, arrows, Del, Ctrl+D, Ctrl+Z, Ctrl+Y.
+- To add: press a piece in the list, or drag it onto the picture. To remove: the cross on the piece, the right button, Del, or the list of all
+  the pieces. The same sensor can change look (gauge, ring, number, bar, graph) in one step.
+- Other Rainmeter skins open on the same screen are in the list too: taken off and put back from there.
 - Each piece has its sensor, its text and its scale. In the Sensors page, "Put on the dashboard" adds the chosen sensor.
 - Four templates, six themes and one with a colour of your own. Changing screen, a dashboard changed by hand is resized or rearranged.
 - "Move from the desktop too" lets you drag the pieces in Rainmeter: the editor follows.

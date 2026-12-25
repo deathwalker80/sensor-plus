@@ -12,6 +12,9 @@
     <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#242A33" />
     <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#373F4B" />
     <SolidColorBrush x:Key="ToolTipBackground" Color="#242A33" />
+    <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#242A33" />
+    <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#373F4B" />
+    <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Color="#373F4B" />
     <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#373F4B" />
   </Application.Resources>
   <Application.Styles>

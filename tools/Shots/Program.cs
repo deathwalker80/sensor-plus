@@ -302,6 +302,74 @@ foreach ((string name, int w, int h) in screens)
         window.AllowClose = true;
         window.Close();
         keeper.Dispose();
+
+        // the dashboard of before the editor is on the screen: straight to its pieces
+        DashboardPage.PretendFixed = new Area(1517, 1440, 1920, 480);
+        settings = new Settings();
+        engine = new Engine(new DemoSource(), settings, file);
+        updater = new Updater(settings);
+        keeper = new Keeper(engine, past);
+        window = new MainWindow(engine, settings, updater, keeper, true) { Width = w, Height = h, MinHeight = 400 };
+        window.Show();
+        Turn(60);
+        window.Go(5);
+        Turn(1);
+        plancia = (DashboardPage)Page(5);
+        canvas = plancia.Canvas;
+        Shot("c-old");
+        plancia.PretendLive();
+        DashboardPage.PretendFixed = null;
+        Piece disk = plancia.Board!.Pieces.First(p => p.Kind == PieceKind.Ring);
+        canvas.Point(disk.Slot);
+        int pieces = plancia.Board.Pieces.Count;
+        // every cross is inside the picture, belongs to its piece and is not the grip
+        bool crosses = true;
+        foreach (Piece p in plancia.Board.Pieces.ToList())
+        {
+            canvas.Choose(p.Slot);
+            crosses &= canvas.OnCross(canvas.Cross(p)) == p && new Rect(canvas.Bounds.Size).Contains(canvas.Cross(p));
+        }
+        canvas.Choose(null);
+        canvas.Point(disk.Slot);
+        Point spot = canvas.Place(disk).Center;
+        canvas.Press(canvas.Cross(disk));
+        bool crossed = plancia.Board.Pieces.Count == pieces - 1;
+        Piece dropped = plancia.Drop(PieceKind.Gauge, spot)!;
+        Shot("c-removed-and-added");
+        plancia.Become(dropped, PieceKind.Bar);
+        bool changed = plancia.Board.Pieces.First(p => p.Slot == dropped.Slot).Kind == PieceKind.Bar;
+        Shot("c-changed-look");
+        Button plus = window.GetVisualDescendants().OfType<Button>().First(b => b.Content is string s && s.StartsWith("+ ") && b.IsEffectivelyVisible);
+        plus.BringIntoView();
+        Dispatcher.UIThread.RunJobs();
+        Point start = plus.TranslatePoint(new Point(20, 10), window)!.Value;
+        Point end = canvas.TranslatePoint(new Point(canvas.Bounds.Width * .2, canvas.Bounds.Height * .5), window)!.Value;
+        int then = plancia.Board.Pieces.Count;
+        window.MouseDown(start, Avalonia.Input.MouseButton.Left);
+        for (int i = 1; i <= 10; i++)
+        {
+            window.MouseMove(start + (end - start) * i / 10);
+        }
+        window.MouseUp(end, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Piece last = plancia.Board.Pieces[^1];
+        Point middle = canvas.Place(last).Center;
+        bool dragged = plancia.Board.Pieces.Count == then + 1 && Math.Abs(middle.X - canvas.Bounds.Width * .2) < 30 && Math.Abs(middle.Y - canvas.Bounds.Height * .5) < 30;
+        // a plain press still adds one, only one
+        window.MouseDown(start, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(start, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        bool pressed = plancia.Board.Pieces.Count == then + 2;
+        Point over = canvas.TranslatePoint(canvas.Place(plancia.Board.Pieces.First(p => p.Kind == PieceKind.Planet)).Center, window)!.Value;
+        window.MouseDown(over, Avalonia.Input.MouseButton.Right);
+        window.MouseUp(over, Avalonia.Input.MouseButton.Right);
+        Turn(2);
+        Shot("c-menu");
+        Console.WriteLine($"{name}: crosses {crosses}, removed by its cross {crossed}, look changed {changed}, dragged from the list {dragged}, pressed {pressed}");
+        cut += crosses && crossed && changed && dragged && pressed ? 0 : 1;
+        window.AllowClose = true;
+        window.Close();
+        keeper.Dispose();
         Directory.Delete(past, true);
         File.Delete(file);
 
