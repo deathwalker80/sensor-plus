@@ -9,7 +9,7 @@ namespace SensorPlus.UI;
 /// <summary>In the settings: the health of this PC for the browsers of the network.</summary>
 internal static class WebCard
 {
-    public static StackPanel Make(MainWindow window, Settings settings, bool preview)
+    public static StackPanel Make(MainWindow window, Settings settings, bool preview, Action<bool> turned)
     {
         TextBlock state = Look.Text("", null, true);
         TextBlock note = Look.Text("", null, true);
@@ -118,7 +118,11 @@ internal static class WebCard
         }
         Tell();
         return Look.Column(8, Look.Text(L.T("Salute del PC dalla rete", "Health of the PC from the network"), "h2"),
-            Look.Check(L.T("Mostrala in una pagina web della rete locale", "Show it in a web page of the local network"), settings.Web, on => Apply(s => s.Web = on)),
+            Look.Check(L.T("Mostrala in una pagina web della rete locale", "Show it in a web page of the local network"), settings.Web, on =>
+            {
+                Apply(s => s.Web = on);
+                turned(on);
+            }),
             Look.Text(L.T("Si apre col browser, anche dal telefono. Si guarda soltanto: da lì non si cambia niente, e da internet non risponde.",
                 "It opens in a browser, on the phone too. It can only be looked at: nothing can be changed from there, and it does not answer to the internet."), "dim", true),
             choices);

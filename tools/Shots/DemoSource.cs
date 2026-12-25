@@ -15,6 +15,9 @@ public sealed class DemoSource : ISensorSource
     /// <summary>Without the disk that shows its age.</summary>
     public bool Healthy { get; set; }
 
+    /// <summary>One more disk, behind an adapter that tells nothing of its state.</summary>
+    public bool UsbDisk { get; set; }
+
     private int _turn;
 
     public IReadOnlyList<DiskState> Disks { get; private set; } = [];
@@ -90,6 +93,13 @@ public sealed class DemoSource : ISensorSource
         Disk("nvme", "sabrent-rocket-4.0-1tb", "Sabrent Rocket 4.0 1TB", 56, "C:", 46, 79, 118e12, 17300);
         Disk("nvme", "lexar-ssd-nm790-2tb", "Lexar SSD NM790 2TB", 60, "G:", 48, 99, 12e12, 3100);
         Disk("nvme", "kingston-snv2s2000g", "KINGSTON SNV2S2000G", 51, "E:", 81, 93, 54e12, 8700);
+        if (UsbDisk)
+        {
+            const string usb = "KINGSTON OM3PDP3512B-A01";
+            disks.Add(new DiskState("/usb/kingston-om3pdp3512b-a01", usb, "J:", DiskHealth.Unknown, null, true));
+            Sensor("/usb/kingston-om3pdp3512b-a01/load/30", usb, HardwareClass.Storage, "Used Space", SensorKind.Load, "%", 0.02, 0, "J:");
+            Sensor("/usb/kingston-om3pdp3512b-a01/data/32", usb, HardwareClass.Storage, "Total Space", SensorKind.Other, "B", 5.12e11, 0, "J:");
+        }
         Disks = disks;
         return l;
 

@@ -7,47 +7,12 @@
 <title>Sensor Plus</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%237fd4ff' stroke-width='4'/%3E%3C/svg%3E">
 <style>
-:root {
-  color-scheme: dark;
-  --back: #070b11;
-  --card: #0e151e;
-  --edge: #1d2a38;
-  --track: #1a2633;
-  --ink: #e9f3fb;
-  --dim: #8fa3b5;
-  --ice: #7fd4ff;
-  --deep: #2f8fd0;
-  --good: #4fd18b;
-  --warning: #f0b440;
-  --alarm: #ff6058;
-  scrollbar-color: #2b3d4f var(--back);
-  scrollbar-width: thin;
-}
-* { box-sizing: border-box; margin: 0; }
-body {
-  background: radial-gradient(1100px 500px at 50% -180px, #12283a, transparent) no-repeat var(--back);
-  color: var(--ink);
-  font: 15px/1.45 "Segoe UI Variable", "Segoe UI", Inter, Roboto, system-ui, sans-serif;
-  min-height: 100vh;
-}
-main { max-width: 1240px; margin: 0 auto; padding: 22px 18px 30px; display: grid; gap: 14px; }
-h1 { font-size: 24px; font-weight: 600; overflow-wrap: anywhere; }
-h2 { font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 12px; }
-header { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; justify-content: space-between; }
-.dim { color: var(--dim); }
-.num { font-variant-numeric: tabular-nums; }
-.card { background: var(--card); border: 1px solid var(--edge); border-radius: 14px; padding: 16px 18px; min-width: 0; }
-.row { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }
-
+/*common.css*/
 #verdict { display: flex; gap: 16px; align-items: center; border-color: var(--now); --now: var(--dim); }
 #verdict svg { flex: none; width: 46px; height: 46px; color: var(--now); }
 #verdict strong { font-size: 21px; font-weight: 600; color: var(--now); }
 #verdict ul { list-style: none; padding: 0; margin-top: 4px; }
 #verdict li { overflow-wrap: anywhere; }
-.good { --now: var(--good) !important; }
-.warning { --now: var(--warning) !important; }
-.alarm { --now: var(--alarm) !important; }
-
 .part { display: grid; grid-template-columns: 116px 1fr; gap: 16px; align-items: center; }
 .part .name { grid-column: 1 / -1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dial { position: relative; width: 116px; height: 116px; }
@@ -61,10 +26,6 @@ dl { display: grid; gap: 9px; }
 dl > div { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; }
 dt { color: var(--dim); }
 dd { white-space: nowrap; }
-.bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
-.bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, var(--deep), var(--ice)); transition: width .6s; }
-.warning > .bar i, .alarm > .bar i, .bar.warning i, .bar.alarm i { background: var(--now); }
-
 .list { display: grid; gap: 10px; }
 .item { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; }
 .item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,29 +33,23 @@ dd { white-space: nowrap; }
 .mark { color: var(--now); font-weight: 600; }
 .disk { padding-bottom: 10px; border-bottom: 1px solid var(--edge); }
 .disk:last-child { padding-bottom: 0; border: 0; }
+.usb { color: var(--dim); }
 .disk .dim { font-size: 13px; grid-column: 1 / -1; }
 
-.top { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.top h2 { margin: 0; }
 .keys { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--dim); }
 .keys i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .spans { display: flex; gap: 6px; }
-button { font: inherit; font-size: 13px; color: var(--dim); background: none; border: 1px solid var(--edge); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
-button:hover { color: var(--ink); border-color: var(--deep); }
-button[aria-pressed=true] { color: var(--ink); background: #17344a; border-color: var(--deep); }
-button:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 #chart { position: relative; height: 230px; touch-action: pan-y; }
 #chart svg { width: 100%; height: 100%; display: block; }
 #chart text { fill: var(--dim); font-size: 11px; }
 #tip { position: absolute; top: 4px; pointer-events: none; background: #0a121b; border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
-[hidden] { display: none !important; }
-footer { font-size: 13px; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#pcs { color: var(--ice); }
+#pcs:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 </style>
 </head>
 <body>
 <main>
-  <header><h1 id="pc">Sensor Plus</h1><span class="dim num" id="when"></span></header>
+  <header><h1 id="pc">Sensor Plus</h1><span class="dim num" id="when"></span><a id="pcs" href="pcs" hidden></a></header>
   <section class="card" id="verdict" aria-live="polite">
     <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="24" r="21"/><path id="sign" d=""/></svg>
     <div><strong id="word"></strong><ul id="why"></ul></div>
@@ -114,70 +69,10 @@ footer { font-size: 13px; }
 </main>
 <script>
 "use strict";
-const italian = (navigator.language || "").toLowerCase().startsWith("it");
-document.documentElement.lang = italian ? "it" : "en";
-const L = (it, en) => italian ? it : en;
-const $ = id => document.getElementById(id);
+/*common.js*/
 const ICE = "#7fd4ff", GREEN = "#7ee0a8";
 let hours = 3, past = null, lastPast = 0;
 
-// text is always put in as text: names come from the hardware and from the user
-function el(tag, cls, ...inside) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  e.append(...inside.filter(x => x != null));
-  return e;
-}
-function draw(tag, attributes, text) {
-  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const k in attributes) e.setAttribute(k, attributes[k]);
-  if (text != null) e.textContent = text;
-  return e;
-}
-const num = (v, digits = 0) => v == null ? "--" : v.toFixed(digits);
-const deg = v => num(v) + "°";
-function size(b) {
-  if (b == null) return "--";
-  return b >= 1e12 ? num(b / 1e12, 1) + " TB" : num(b / 1e9) + " GB";
-}
-// memory is counted in units of 1024
-const gib = b => num(b / 1073741824, 1);
-function amount(v, unit) {
-  if (v == null) return "--";
-  return num(v, unit === "V" ? 2 : 0) + (unit === "%" || unit === "°C" ? unit : " " + unit);
-}
-const clock = d => d.toLocaleTimeString(italian ? "it-IT" : "en-GB", { hour: "2-digit", minute: "2-digit" });
-const day = d => d.toLocaleDateString(italian ? "it-IT" : "en-GB", { day: "2-digit", month: "2-digit" });
-function since(s) {
-  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-  return d ? d + L(" g ", " d ") + h + " h" : h ? h + " h " + m + " min" : m + " min";
-}
-
-function reason(f) {
-  const v = amount(f.value, f.unit), l = amount(f.limit, f.unit);
-  switch (f.code) {
-    case "too-high": return L(`${f.name}: ${v}, oltre la soglia di ${l}`, `${f.name}: ${v}, above its limit of ${l}`);
-    case "too-low": return L(`${f.name}: ${v}, sotto il minimo di ${l}`, `${f.name}: ${v}, below its minimum of ${l}`);
-    case "cpu-hot": return L(`Processore molto caldo: ${v}`, `Processor very hot: ${v}`);
-    case "gpu-hot": return L(`Scheda video molto calda: ${v}`, `Graphics card very hot: ${v}`);
-    case "disk-hot": return L(`Disco molto caldo, ${f.name}: ${v}`, `Disk very hot, ${f.name}: ${v}`);
-    case "disk-bad": return L(`Disco in cattivo stato, ${f.name}: salva subito i dati`, `Disk in bad health, ${f.name}: save its data now`);
-    case "disk-caution": return L(`Disco da tenere d'occhio, ${f.name}`, `Disk to keep an eye on, ${f.name}`);
-    case "disk-full": return L(`Disco quasi pieno, ${f.name}: ${v}`, `Disk almost full, ${f.name}: ${v}`);
-    case "memory-full": return L(`Memoria quasi piena: ${v}`, `Memory almost full: ${v}`);
-    case "no-driver": return L("Manca il driver PawnIO: temperature e ventole non si leggono tutte", "The PawnIO driver is missing: not all temperatures and fans can be read");
-    case "fans-unread": return L("La scheda madre non lascia leggere le ventole", "The motherboard does not let the fans be read");
-    case "no-readings": return f.value == null ? L(`Letture ferme: ${f.name}`, `Readings stopped: ${f.name}`)
-      : L(`Letture ferme da ${since(f.value)}`, `Readings stopped for ${since(f.value)}`);
-    default: return f.name;
-  }
-}
-
-const words = {
-  good: L("Tutto a posto", "All good"), warning: L("Da controllare", "Needs a look"), alarm: L("Allarme", "Alarm"),
-  starting: L("In avvio, prima lettura in corso", "Starting, first reading in progress"), lost: L("Il PC non risponde", "The PC does not answer")
-};
-const signs = { good: "M15 25l6 6 12-13", warning: "M24 13v14M24 34v.1", alarm: "M24 13v14M24 34v.1", starting: "M24 13v11l7 5", lost: "M16 16l16 16M32 16L16 32" };
 function verdict(state, lines) {
   $("verdict").className = "card " + (state === "lost" ? "alarm" : state);
   $("word").textContent = words[state];
@@ -221,6 +116,7 @@ function part(key) {
 
 function show(h) {
   $("pc").textContent = h.pc;
+  $("pcs").hidden = !h.otherPcs;
   $("when").textContent = L("Acceso da ", "On for ") + since(h.uptimeSeconds) + " · " + L("letto alle ", "read at ")
     + new Date(new Date(h.time) - h.readingAgeSeconds * 1000).toLocaleTimeString(italian ? "it-IT" : "en-GB")
     + (h.playing ? " · " + L("gioco in corso, letture rallentate", "game running, slower readings") : "");
@@ -252,12 +148,13 @@ function show(h) {
     const [cls, word] = health[d.state] || ["", ""];
     const bar = d.usedPercent == null ? null : el("div", "bar " + (d.usedPercent >= 97 ? "alarm" : ""), el("i"));
     if (bar) bar.firstChild.style.width = Math.min(100, d.usedPercent) + "%";
-    const facts = [];
+    const facts = [], mute = d.usb && d.state === "unknown" && d.temperature == null;
     if (d.usedPercent != null && d.total) facts.push(L("liberi ", "free ") + size(d.total * (1 - d.usedPercent / 100)) + L(" su ", " of ") + size(d.total));
     if (d.life != null) facts.push(L("vita ", "life ") + num(d.life) + "%");
     const name = el("span", "", (d.drive ? d.drive + "  " : "") + d.name);
     name.title = d.name;
-    return el("div", "item disk", name, el("span", "num", deg(d.temperature), " ", el("span", "mark " + cls, word)), bar, el("span", "dim num", facts.join(" · ")));
+    return el("div", "item disk", name, mute ? el("span", "usb", "USB") : el("span", "num", deg(d.temperature), " ", el("span", "mark " + cls, word)), bar, el("span", "dim num", facts.join(" · ")),
+      mute ? el("span", "dim", L("collegato via USB: l'adattatore non passa temperatura e salute", "connected by USB: the adapter does not pass on temperature and health")) : null);
   }));
   const cool = [];
   for (const f of h.fans || []) cool.push(el("div", "item", el("span", "", f.name), el("span", "num " + (f.alarm ? "mark alarm" : ""), f.rpm == null ? "--" : num(f.rpm) + " RPM")));
@@ -319,16 +216,6 @@ function curves() {
   box.onpointerleave = () => { tip.hidden = true; line.setAttribute("visibility", "hidden"); };
 }
 
-async function get(path) {
-  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
-  try {
-    const r = await fetch(path, { signal: stop.signal, cache: "no-store" });
-    if (!r.ok) throw new Error(r.status);
-    return await r.json();
-  } finally {
-    clearTimeout(timer);
-  }
-}
 async function readPast() {
   const asked = hours;
   try {
@@ -359,6 +246,7 @@ async function turn() {
   timer = setTimeout(turn, wait);
 }
 
+$("pcs").textContent = L("Tutti i PC", "All the PCs");
 $("t-past").textContent = L("Temperature nel tempo", "Temperatures over time");
 $("t-disks").textContent = L("Dischi", "Disks");
 $("t-cool").textContent = L("Ventole e scheda madre", "Fans and motherboard");

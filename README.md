@@ -6,7 +6,7 @@ SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWal
 It also has a dashboard of its own, for the desktop or for a small screen of any size, with an editor, and a web page that shows the
 health of the PC to the browsers of the local network.
 
-**Status: 0.1.5. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+**Status: 0.1.6. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Fan control is off until you turn it on, and has not been tried on
 a real motherboard yet. The dashboard and the setup of Rainmeter were tried on a test Windows with one screen; the comparison with
@@ -93,17 +93,25 @@ graphics card, RAM, disks, fans, last alarms and the temperatures of 3 hours, 24
 - A password is optional. The connection is not encrypted: choose one you do not use elsewhere. The user name is ignored.
 - It shows the readings already made for the program: a page open asks the sensors for nothing more, and a page hidden asks for nothing at all.
 
+Settings > "All the PCs together" puts more of them in one page, `http://PC-NAME:8085/pcs`: each PC with its verdict, its reasons and its main values, and
+its own page a press away. Each needs Sensor Plus with its web page on. Add them by name or address, or let the program look for them in the network (it knocks at
+the port of Sensor Plus on the 254 addresses around yours, only when you ask). A PC turned off is grey, not red. The others are asked only while somebody looks at that
+page. Their passwords are kept sealed by Windows for your user; whoever opens the page of all sees the summary of all, so give a password to the PC that
+shows it if you gave one to the others.
+
 For the page of an intranet: put it in an `iframe`, or read the data from the server of the intranet.
 
 | Address | |
 |---|---|
 | `/api/health` | `state` (`good`, `warning`, `alarm`, `starting`), `findings` with a `code` each, `cpu`, `gpu`, `memory`, `disks`, `fans`, `alarms`, `uptimeSeconds` |
+| `/api/pcs` | this PC and the others of the list: `answer` (`ok`, `lost`, `password`, `stranger`), `health` as above but shorter, `link`, `seen` |
 | `/api/sensors` | every sensor that is not hidden: value, lowest, highest |
 | `/api/history?hours=3` | 3, 24 or 168: seconds since 1970, average, highest |
 
 What makes it say "needs a look": your alarm values always; besides, for more than a minute, processor from 96 °C, graphics card from 88, disks from 72 (when
-you set no value of your own), RAM from 95%; a disk that reports trouble, or nearly full with less than 50 GB left. If a PC does not answer at all, that is for
-who asks to notice.
+you set no value of your own), RAM from 95%; a disk that reports trouble, or nearly full with less than 50 GB left.
+
+The time the PC has been on is counted from when it was last turned on, fast startup of Windows included.
 
 ## Alarms and history
 

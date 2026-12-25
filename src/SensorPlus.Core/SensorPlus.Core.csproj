@@ -3,7 +3,7 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Web/monitor.html" LogicalName="monitor.html" />
+    <EmbeddedResource Include="Web/*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <!-- Last build before the HAWK driver was merged: PawnIO only. -->

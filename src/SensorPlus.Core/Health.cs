@@ -20,7 +20,7 @@ public sealed record HealthMemory(double Used, double Total, double Percent);
 
 public sealed record HealthFan(string Name, double? Rpm, bool Alarm);
 
-public sealed record HealthDisk(string Name, string? Drive, double? Temperature, DiskHealth State, string? Reason, double? UsedPercent, double? Total, double? Life);
+public sealed record HealthDisk(string Name, string? Drive, double? Temperature, DiskHealth State, string? Reason, double? UsedPercent, double? Total, double? Life, bool Usb = false);
 
 public sealed record HealthTemperature(string Name, double Value, AlarmState State);
 
@@ -109,7 +109,7 @@ public sealed class HealthWatch
             {
                 findings.Add(new Finding("disk-full", u >= 97 ? HealthLevel.Alarm : HealthLevel.Warning, name, u, "%", 90));
             }
-            disks.Add(new HealthDisk(d.Model, d.Drive, t?.Value, d.Health, d.Reason, used, total, Sensor("Life")?.Value));
+            disks.Add(new HealthDisk(d.Model, d.Drive, t?.Value, d.Health, d.Reason, used, total, Sensor("Life")?.Value, d.Usb));
         }
         if (memory != null && Steadily("memory", memory.Percent >= 95))
         {

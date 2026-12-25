@@ -11,21 +11,24 @@ using SensorPlus.UI;
 
 // Shots FOLDER [speedfansens.cfg]: every page at the size and scale of common screens, plus a check for cut texts.
 string dir = Path.GetFullPath(args[0]);
-if (args.Length == 3 && args[0] == "--web")
+if (args.Length >= 3 && args[0] == "--web")
 {
-    // the page with invented values, until Enter: --web PORT good|bad
+    // the page with invented values, until Enter: --web PORT good|bad [other PCs, name=address]
     string web = Path.Combine(Path.GetTempPath(), "sp-web-" + args[2]);
     if (Directory.Exists(web))
     {
         Directory.Delete(web, true);
     }
     Past(web);
-    var values = new DemoSource { Healthy = args[2] == "good" };
-    var demo = new Engine(values, new Settings { Web = true, WebPort = int.Parse(args[1]), IntervalSeconds = 1 }, Path.Combine(web, "settings.json"));
+    var values = new DemoSource { Healthy = args[2] == "good", UsbDisk = args[2] == "good" };
+    var demo = new Engine(values, new Settings { Web = true, WebPort = int.Parse(args[1]), IntervalSeconds = 1,
+        WebPcs = args.Skip(3).Select(a => a.Split('=')).Select(a => new OtherPc { Name = a[0], Address = a[1] }).ToList(),
+        WebPassword = args[2] == "locked" ? WebGate.Keep("x") : null }, Path.Combine(web, "settings.json"));
     var watch = new Keeper(demo, web);
     using var monitor = new WebMonitor(demo, watch.History, () => watch.Active, AppInfo.Version)
     {
-        Pc = "DEATHCODING",
+        Pc = args[2] == "good" ? "DEATHCODING" : "PORTATILE",
+        On = () => args[2] == "good" ? new TimeSpan(5, 12, 0) : new TimeSpan(1, 3, 40, 0),
         Windows = "Windows 11, 26100",
         Memory = () => new HealthMemory(21.4 * (1L << 30), 63.1 * (1L << 30), 33.9),
     };
@@ -43,6 +46,7 @@ AppBuilder.Configure<App>().UseSkia().WithInterFont()
 SettingsPage.Preview = true;
 HistoryPage.AtOnce = true;
 DashboardPage.Preview = true;
+PcsCard.Pretend = p => new PcState(p.Address, p.Name ?? "", p.Name == "PORTATILE" ? PcAnswer.Ok : p.Name == null ? PcAnswer.Password : PcAnswer.Lost, new PcHealth { State = "good" }, null, null);
 string? aida = null;
 AccuracyPage.Source = () => aida;
 // a Rainmeter that does not exist, with a few skins
@@ -78,8 +82,16 @@ foreach ((string name, int w, int h) in screens)
     {
         L.English = english;
         string file = Path.Combine(Path.GetTempPath(), "sp-" + Guid.NewGuid().ToString("N") + ".json");
-        var settings = new Settings();
-        var source = new DemoSource();
+        var settings = new Settings
+        {
+            WebPcs =
+            [
+                new OtherPc { Address = "192.168.2.15:8085", Name = "PORTATILE" },
+                new OtherPc { Address = "192.168.2.21:8085", Name = "BATTAGLIA" },
+                new OtherPc { Address = "192.168.2.30:8085" },
+            ],
+        };
+        var source = new DemoSource { UsbDisk = true };
         var engine = new Engine(source, settings, file);
         var updater = new Updater(settings);
         string past = Path.Combine(Path.GetTempPath(), "sp-" + Guid.NewGuid().ToString("N"));
@@ -140,6 +152,9 @@ foreach ((string name, int w, int h) in screens)
         network.IsChecked = true;
         Turn(1);
         Shot("3-settings-web");
+        window.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text is "Tutti i PC insieme" or "All the PCs together").GetVisualAncestors().OfType<Border>().First().BringIntoView();
+        Turn(1);
+        Shot("3-settings-pcs");
         window.Go(4);
         ((RainmeterPage)Page(4)).Tab(1);
         Turn(1);

@@ -18,6 +18,8 @@ public sealed class Row : INotifyPropertyChanged
 {
     public string Id { get; init; } = "";
     public bool Title { get; init; }
+    /// <summary>A title of parts that cannot be read without the driver.</summary>
+    public bool NoDriver { get; init; }
     public string Name { get; init; } = "";
     public string Place { get; init; } = "";
     public double Opacity { get; init; } = 1;
@@ -206,6 +208,15 @@ internal sealed class SensorsPage : IPage
         var both = new Panel();
         both.Children.Add(g);
         both.Children.Add(title);
+        // the reason of the dashes, where the dashes are
+        TextBlock why = Look.Text(L.T("manca il driver PawnIO", "the PawnIO driver is missing"));
+        why.FontSize = 12;
+        why.Foreground = Look.Warn;
+        var missing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 5, 12, 2) };
+        missing.Children.Add(why);
+        missing.Children.Add(Look.Button(L.T("Installa", "Install"), WindowsTools.InstallDriver, "chip"));
+        missing.Bind(Visual.IsVisibleProperty, new Binding(nameof(Row.NoDriver)));
+        both.Children.Add(missing);
         return both;
     }
 
@@ -246,6 +257,7 @@ internal sealed class SensorsPage : IPage
             _wait.Text = L.T("Nessun sensore di questo tipo.", "No sensor of this kind.");
         }
         var mark = new HashCode();
+        mark.Add(s.DriverReady);
         foreach (SensorState x in shown)
         {
             mark.Add((x.Raw.Id, x.Name, x.Config.Hidden, x.Config.Slot, x.Config.Order));
@@ -254,7 +266,7 @@ internal sealed class SensorsPage : IPage
         if (signature != _signature)
         {
             _signature = signature;
-            Fill(shown);
+            Fill(shown, s.DriverReady);
         }
         foreach (SensorState x in shown)
         {
@@ -271,14 +283,14 @@ internal sealed class SensorsPage : IPage
         }
     }
 
-    private void Fill(List<SensorState> shown)
+    private void Fill(List<SensorState> shown, bool driver)
     {
         var items = new List<Row>();
         _rows = [];
         // hardware in the order it was found, so that two equal names still make one title each time they follow
         foreach (IGrouping<string, SensorState> g in shown.GroupBy(x => x.Raw.Hardware))
         {
-            items.Add(new Row { Title = true, Name = g.Key });
+            items.Add(new Row { Title = true, Name = g.Key, NoDriver = !driver && g.First().Raw.Class is HardwareClass.Cpu or HardwareClass.Motherboard && g.Any(x => x.Value == null) });
             foreach (SensorState x in g.OrderBy(x => x.Raw.Kind).ThenBy(x => x.Config.Order))
             {
                 var row = new Row

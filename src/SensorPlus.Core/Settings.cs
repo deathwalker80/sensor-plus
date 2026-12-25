@@ -61,6 +61,9 @@ public sealed class Settings
     /// <summary>Not the password: what is needed to recognise it.</summary>
     public string? WebPassword { get; set; }
 
+    /// <summary>The other PCs shown in the page of all the PCs.</summary>
+    public List<OtherPc> WebPcs { get; set; } = [];
+
     public bool AlarmWindow { get; set; } = true;
     public bool AlarmSound { get; set; } = true;
 
@@ -156,6 +159,7 @@ public sealed class Settings
         Motion = Enum.IsDefined(Motion) ? Motion : Motion.Light;
         Board?.Clean();
         WebPort = WebPort is >= 1024 and <= 65535 ? WebPort : WebMonitor.DefaultPort;
+        WebPcs = (WebPcs ?? []).Where(p => p?.Address != null && OtherPcs.Clean(p.Address) != null).DistinctBy(p => p.Address, StringComparer.OrdinalIgnoreCase).Take(OtherPcs.Most).ToList();
         HistoryDays = Math.Clamp(HistoryDays, 0, 365);
         Fans = new Dictionary<string, FanSetting>(Fans ?? [], StringComparer.OrdinalIgnoreCase);
         foreach (FanSetting f in Fans.Values)

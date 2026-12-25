@@ -10,7 +10,7 @@ namespace SensorPlus.Core;
 
 /// <summary>
 /// The health of the PC for a browser of the same network: a page at "/", and the same data for programs at "/api/health",
-/// "/api/sensors" and "/api/history?hours=3|24|168". It only answers questions: nothing can be changed from there. It works from the
+/// "/api/sensors" and "/api/history?hours=3|24|168". "/pcs" and "/api/pcs" put this PC and the others of the list together. It only answers questions: nothing can be changed from there. It works from the
 /// last reading made for the program, so looking at the page costs the PC no reading of its own.
 /// </summary>
 public sealed class WebMonitor : IDisposable
@@ -54,8 +54,9 @@ public sealed class WebMonitor : IDisposable
     private readonly object _lock = new();
     private readonly object _past = new();
     private readonly Dictionary<int, (long Minute, byte[] Body)> _read = [];
-    private readonly byte[] _page;
-    private readonly string _policy;
+    private readonly (byte[] Body, string Policy) _page = Page("monitor.html");
+    private readonly (byte[] Body, string Policy) _pcsPage = Page("pcs.html");
+    private readonly OtherPcs _others;
     private HttpListener? _listener;
     private int _port;
     private volatile Told? _told;
@@ -68,6 +69,7 @@ public sealed class WebMonitor : IDisposable
     public string Pc { get; init; } = Environment.MachineName;
     public string Windows { get; init; } = Name();
     public Func<HealthMemory?> Memory { get; init; } = HealthWatch.Memory;
+    public Func<TimeSpan> On { get; init; } = PowerOn.Since;
 
     // Windows 11 still calls itself 10
     private static string Name() => OperatingSystem.IsWindows()
@@ -85,14 +87,27 @@ public sealed class WebMonitor : IDisposable
     public WebMonitor(Engine engine, HistoryStore history, Func<IReadOnlyList<AlarmEvent>> alarms, string version)
     {
         (_engine, _history, _alarms, _version) = (engine, history, alarms, version);
-        using Stream s = typeof(WebMonitor).Assembly.GetManifestResourceStream("monitor.html")!;
+        _others = new OtherPcs(() => engine.Ask(s => s.WebPcs.Select(p => new OtherPc { Address = p.Address, Name = p.Name, Password = p.Password }).ToList()));
+    }
+
+    /// <summary>The other PCs, for the settings too.</summary>
+    public OtherPcs Others => _others;
+
+    private static string Text(string name)
+    {
+        using Stream s = typeof(WebMonitor).Assembly.GetManifestResourceStream(name)!;
         using var r = new StreamReader(s, Encoding.UTF8);
-        string page = r.ReadToEnd().ReplaceLineEndings("\n");
-        _page = Encoding.UTF8.GetBytes(page);
+        return r.ReadToEnd().ReplaceLineEndings("\n");
+    }
+
+    /// <summary>A page with what the pages share put inside, and the rule that lets run only its own script.</summary>
+    private static (byte[], string) Page(string name)
+    {
+        string page = Text(name).Replace("/*common.css*/", Text("common.css"), StringComparison.Ordinal).Replace("/*common.js*/", Text("common.js"), StringComparison.Ordinal);
         int from = page.IndexOf("<script>", StringComparison.Ordinal) + 8;
         string script = page[from..page.IndexOf("</script>", StringComparison.Ordinal)];
-        _policy = "default-src 'none'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; script-src 'sha256-"
-            + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script))) + "'";
+        return (Encoding.UTF8.GetBytes(page), "default-src 'none'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; script-src 'sha256-"
+            + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script))) + "'");
     }
 
     /// <summary>At the start, and when the settings change. Not from the UI thread.</summary>
@@ -215,8 +230,13 @@ public sealed class WebMonitor : IDisposable
         switch (q.Url?.AbsolutePath)
         {
             case "/":
-                c.Response.AddHeader("Content-Security-Policy", _policy);
-                Send(c, 200, "text/html; charset=utf-8", _page);
+                Send(c, _page);
+                break;
+            case "/pcs":
+                Send(c, _pcsPage);
+                break;
+            case "/api/pcs":
+                Send(c, 200, Data, Pcs());
                 break;
             case "/api/health":
                 Send(c, 200, Data, Health());
@@ -235,6 +255,12 @@ public sealed class WebMonitor : IDisposable
     }
 
     private const string Data = "application/json; charset=utf-8";
+
+    private static void Send(HttpListenerContext c, (byte[] Body, string Policy) page)
+    {
+        c.Response.AddHeader("Content-Security-Policy", page.Policy);
+        Send(c, 200, "text/html; charset=utf-8", page.Body);
+    }
 
     private static void Send(HttpListenerContext c, int status, string type, byte[] body)
     {
@@ -277,12 +303,45 @@ public sealed class WebMonitor : IDisposable
     /// <summary>Older than this, the numbers are not about now any more.</summary>
     private static double Late(Snapshot s) => Math.Max(30, s.Pause * 4);
 
+    /// <summary>State: "starting" until the first reading.</summary>
+    private static (string State, IReadOnlyList<Finding> Findings, double Age) Judge(Told? t)
+    {
+        if (t == null)
+        {
+            return ("starting", [], 0);
+        }
+        double age = Math.Max(0, (DateTime.Now - t.Snapshot.Time).TotalSeconds);
+        return age > Late(t.Snapshot) ? ("alarm", [new Finding("no-readings", HealthLevel.Alarm, "Sensor Plus", Math.Round(age), "s"), .. t.Health.Findings], age)
+            : (t.Health.State.ToString().ToLowerInvariant(), t.Health.Findings, age);
+    }
+
+    /// <summary>This PC first, then the others in the order of the list.</summary>
+    private byte[] Pcs()
+    {
+        IReadOnlyList<PcState> others = _others.Ask().GetAwaiter().GetResult();
+        Told? t = _told;
+        (string state, IReadOnlyList<Finding> findings, _) = Judge(t);
+        var own = new PcState("", Pc, PcAnswer.Ok, new PcHealth
+        {
+            App = "Sensor Plus",
+            Version = _version,
+            Pc = Pc,
+            Windows = Windows,
+            State = state,
+            UptimeSeconds = (long)On().TotalSeconds,
+            Playing = t?.Snapshot.Playing ?? false,
+            Findings = findings,
+            Cpu = t?.Health.Cpu,
+            Gpu = t?.Health.Gpu,
+            Memory = t?.Health.Memory,
+        }, "/", DateTimeOffset.Now);
+        return JsonSerializer.SerializeToUtf8Bytes(new { Time = DateTimeOffset.Now, Pcs = others.Prepend(own) }, Json);
+    }
+
     private byte[] Health()
     {
         Told? t = _told;
-        double age = t == null ? 0 : Math.Max(0, (DateTime.Now - t.Snapshot.Time).TotalSeconds);
-        bool stuck = t != null && age > Late(t.Snapshot);
-        IReadOnlyList<Finding> findings = t?.Health.Findings ?? [];
+        (string state, IReadOnlyList<Finding> findings, double age) = Judge(t);
         return JsonSerializer.SerializeToUtf8Bytes(new
         {
             App = "Sensor Plus",
@@ -290,12 +349,12 @@ public sealed class WebMonitor : IDisposable
             Pc,
             Windows,
             Time = DateTimeOffset.Now,
-            UptimeSeconds = Environment.TickCount64 / 1000,
-            // "starting" until the first reading
-            State = t == null ? "starting" : stuck ? "alarm" : t.Health.State.ToString().ToLowerInvariant(),
+            UptimeSeconds = (long)On().TotalSeconds,
+            State = state,
             ReadingAgeSeconds = Math.Round(age, 1),
             Playing = t?.Snapshot.Playing ?? false,
-            Findings = stuck ? [new Finding("no-readings", HealthLevel.Alarm, "Sensor Plus", Math.Round(age), "s"), .. findings] : findings,
+            Findings = findings,
+            OtherPcs = _engine.Ask(s => s.WebPcs.Count),
             t?.Health.Cpu,
             t?.Health.Gpu,
             t?.Health.Memory,
@@ -410,5 +469,6 @@ public sealed class WebMonitor : IDisposable
         {
             Stop();
         }
+        _others.Dispose();
     }
 }

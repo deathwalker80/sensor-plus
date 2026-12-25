@@ -1001,6 +1001,84 @@ string[] cfg =
     Check("web: turned off, nobody answers", silent && web.Problem == null);
 }
 
+{
+    // all the PCs together: this one and others, that here are more servers of the same PC
+    Check("pcs: addresses", OtherPcs.Clean("portatile") == "portatile:8085" && OtherPcs.Clean(" http://192.168.2.9:9000/pcs ") == "192.168.2.9:9000" && OtherPcs.Clean("10.0.0.4") == "10.0.0.4:8085"
+        && new[] { "", "8.8.8.8", "https://pc", "a b", "http://user:x@pc", "file:///etc" }.All(x => OtherPcs.Clean(x) == null));
+    Check("pcs: a password comes back as it was, and is not in the clear", Sealed.Close("così:è") is { } shut && !shut.Contains("così") && Sealed.Open(shut) == "così:è" && Sealed.Open("???") == null && Sealed.Open(null) == null);
+
+    WebMonitor Server(int port, string name, string? password, List<OtherPc> others)
+    {
+        string place = Path.Combine(folder, "pc" + port);
+        Directory.CreateDirectory(place);
+        var e = new Engine(new DemoSource(), new Settings { Web = true, WebPort = port, WebPassword = password == null ? null : WebGate.Keep(password), WebPcs = others }, Path.Combine(place, "s.json"));
+        var w = new WebMonitor(e, new HistoryStore(place), () => [], "1.2.3") { Pc = name };
+        w.Follow();
+        e.Tick();
+        return w;
+    }
+    var stranger = new System.Net.HttpListener();
+    stranger.Prefixes.Add("http://+:18193/");
+    stranger.Start();
+    _ = Task.Run(async () =>
+    {
+        while (true)
+        {
+            System.Net.HttpListenerContext c = await stranger.GetContextAsync();
+            c.Response.OutputStream.Write("<html>router</html>"u8);
+            c.Response.Close();
+        }
+    });
+    using WebMonitor second = Server(18191, "SECOND", null, []);
+    using WebMonitor locked = Server(18192, "LOCKED", "pw", []);
+    using WebMonitor home = Server(18190, "HOME", null,
+    [
+        new OtherPc { Address = "127.0.0.1:18191" },
+        new OtherPc { Address = "127.0.0.1:18192", Password = Sealed.Close("pw") },
+        new OtherPc { Address = "127.0.0.1:18192", Password = Sealed.Close("old"), Name = "WRONG" },
+        new OtherPc { Address = "127.0.0.1:18193" },
+        new OtherPc { Address = "127.0.0.1:18199", Name = "OFF.invalid" },
+        new OtherPc { Address = "127.0.0.1:18191", Name = "ANOTHER.invalid" },
+    ]);
+    using var http = new HttpClient { BaseAddress = new Uri("http://localhost:18190/") };
+    System.Text.Json.JsonElement[] all = System.Text.Json.JsonDocument.Parse(http.GetStringAsync("api/pcs").Result).RootElement.GetProperty("pcs").EnumerateArray().ToArray();
+    string Of(int i, string what) => all[i].TryGetProperty(what, out System.Text.Json.JsonElement v) ? v.ToString() : "";
+    Check("pcs: this one first", all.Length == 7 && Of(0, "name") == "HOME" && Of(0, "link") == "/" && all[0].GetProperty("health").GetProperty("state").GetString() == "warning");
+    Check("pcs: another, with its name, its state and its page", Of(1, "name") == "SECOND" && Of(1, "answer") == "ok" && Of(1, "link") == "http://127.0.0.1:18191/"
+        && all[1].GetProperty("health").GetProperty("cpu").GetProperty("temperature").GetDouble() > 30 && all[1].GetProperty("health").GetProperty("findings")[0].GetProperty("code").GetString() == "disk-caution");
+    Check("pcs: with its password", Of(2, "answer") == "ok" && Of(2, "name") == "LOCKED");
+    Check("pcs: a wrong password is told", Of(3, "answer") == "password");
+    Check("pcs: something else that answers", Of(4, "answer") == "stranger");
+    Check("pcs: one turned off", Of(5, "answer") == "lost" && Of(5, "health") == "" && Of(5, "link") == "");
+    Check("pcs: another PC that took the address is not taken for it", Of(6, "answer") == "lost" && Of(6, "health") == "");
+    Check("pcs: no password goes out in the answer", !all.Any(a => a.ToString().Contains("assword\":")));
+    Check("pcs: page, and the link from the page of the PC", http.GetStringAsync("pcs").Result is { } text && text.Contains("api/pcs") && !text.Contains("/*common")
+        && System.Text.Json.JsonDocument.Parse(http.GetStringAsync("api/health").Result).RootElement.GetProperty("otherPcs").GetInt32() == 6);
+    IReadOnlyList<PcState> found = home.Others.Search([System.Net.IPAddress.Loopback], 18192).Result;
+    Check("pcs: found by knocking, also when it wants a password", found.Count == 1 && found[0].Answer == PcAnswer.Password && found[0].Address == "127.0.0.1:18192");
+    Check("pcs: nobody found where nobody is", home.Others.Search([System.Net.IPAddress.Loopback], 18198).Result.Count == 0);
+    stranger.Stop();
+}
+
+{
+    // when the PC was turned on: the lines of Windows, newest first
+    static string Boot(string time) => $"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Boot'/><EventID>27</EventID><TimeCreated SystemTime='{time}'/></System><EventData><Data Name='BootType'>1</Data></EventData></Event>";
+    static string Clock(string old, string now) => $"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-General'/><EventID>1</EventID><TimeCreated SystemTime='{now}'/></System><EventData><Data Name='NewTime'>{now}</Data><Data Name='OldTime'>{old}</Data></EventData></Event>";
+    DateTime Utc(int h, int m) => new(2026, 12, 24, h, m, 0, DateTimeKind.Utc);
+    Check("on since: the newest start", PowerOn.Last([Boot("2026-12-24T07:25:00.1234567Z"), Boot("2026-12-18T05:00:00Z")]) is { Hour: 7, Minute: 25, Kind: DateTimeKind.Utc });
+    Check("on since: woken with the clock of the evening before, put right after", PowerOn.Last([Clock("2026-12-24T05:33:10Z", "2026-12-24T07:25:00Z"), Boot("2026-12-24T05:33:05Z")]) == Utc(7, 25));
+    Check("on since: a small correction of the clock is not a start", PowerOn.Last([Clock("2026-12-24T09:00:00Z", "2026-12-24T09:00:01Z"), "broken", Boot("2026-12-24T07:25:00Z")]) == Utc(7, 25));
+    if (OperatingSystem.IsWindows())
+    {
+        DateTime? on = PowerOn.Written();
+        Console.WriteLine($"      turned on {on:u}, counter of Windows {DateTime.UtcNow.AddMilliseconds(-Environment.TickCount64):u}");
+        Check("on since: Windows wrote it", on != null && PowerOn.Since() > TimeSpan.Zero);
+    }
+    Check("on since: nothing written", PowerOn.Last([]) == null && PowerOn.Pick(null, Utc(9, 0), TimeSpan.FromHours(3)) == TimeSpan.FromHours(3));
+    Check("on since: fast startup, a line too old, a line of tomorrow", PowerOn.Pick(Utc(7, 0), Utc(9, 0), TimeSpan.FromDays(6)) == TimeSpan.FromHours(2)
+        && PowerOn.Pick(Utc(1, 0), Utc(9, 0), TimeSpan.FromHours(2)) == TimeSpan.FromHours(2) && PowerOn.Pick(Utc(11, 0), Utc(9, 0), TimeSpan.FromHours(2)) == TimeSpan.FromHours(2));
+}
+
 Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "all passed" : failed + " failed");
 return failed;

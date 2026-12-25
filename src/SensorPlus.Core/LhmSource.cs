@@ -312,7 +312,8 @@ public sealed class LhmSource(bool ramModules, string? diary = null) : ISensorSo
             StorageHealthStatus.Bad => DiskHealth.Bad,
             _ => DiskHealth.Unknown,
         };
-        return new DiskState(id, h.Name, drive, health, string.IsNullOrWhiteSpace(storage?.HealthStatusReason) ? null : storage.HealthStatusReason);
+        return new DiskState(id, h.Name, drive, health, string.IsNullOrWhiteSpace(storage?.HealthStatusReason) ? null : storage.HealthStatusReason,
+            h.Identifier.ToString().StartsWith("/usb/", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void Collect(Part p, IHardware h, string? diskId)

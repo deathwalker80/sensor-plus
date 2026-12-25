@@ -69,6 +69,14 @@ Check "it tells about this PC" ($h.pc -eq $env:COMPUTERNAME -and $h.memory.perce
 Check "no serial numbers of the disks" (-not (Get-CimInstance Win32_DiskDrive | Where-Object { $_.SerialNumber -and (Answer).Contains($_.SerialNumber.Trim()) }))
 Check "a name of the internet is refused" ((Ask "http://localhost:8085/api/health" @("-H", "Host: evil.example")) -ge 400)
 Check "nothing can be sent" ((Ask "http://localhost:8085/api/health" @("-X", "POST", "-d", "x")) -eq 405)
+Check "the page of all the PCs, with this one" ((Ask "http://localhost:8085/pcs") -eq 200 -and (Ask "http://localhost:8085/api/pcs") -eq 200 -and @((Answer | ConvertFrom-Json).pcs)[0].name -eq $env:COMPUTERNAME)
+$boot = (New-TimeSpan (Get-CimInstance Win32_OperatingSystem).LastBootUpTime (Get-Date)).TotalSeconds
+Write-Host "      on for $($h.uptimeSeconds) s, Windows says $([int]$boot) s"
+Check "on for as long as Windows says, after a start from cold" ([math]::Abs($h.uptimeSeconds - $boot) -lt 180)
+Press "Search the network"
+Start-Sleep 15
+Shot "web-3-search"
+Check "searching the network leaves the program well" (-not $program.HasExited -and (Ask "http://localhost:8085/api/health") -eq 200)
 $rule = @(Rule)
 $filter = $rule[0] | Get-NetFirewallAddressFilter
 Write-Host "      firewall: $($rule[0].Profile), $(($rule[0] | Get-NetFirewallPortFilter).LocalPort), $($filter.RemoteAddress -join ' ')"

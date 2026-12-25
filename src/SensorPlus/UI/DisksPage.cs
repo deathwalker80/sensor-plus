@@ -65,11 +65,12 @@ internal sealed class DisksPage : IPage
                 DiskHealth.Good => (L.T("In salute", "Healthy"), Look.Good),
                 DiskHealth.Caution => (L.T("Da tenere d'occhio", "Keep an eye on it"), Look.Warn),
                 DiskHealth.Bad => (L.T("Si sta guastando: salva i dati", "Failing: save your data"), Look.Bad),
+                _ when d.Usb => (L.T("Via USB: temperatura e salute non arrivano", "By USB: no temperature nor health"), Look.Dim),
                 _ => (L.T("Stato non dichiarato", "State not told"), Look.Dim),
             };
-            if (d.Reason != null)
+            if (d.Reason != null || d is { Usb: true, Health: DiskHealth.Unknown })
             {
-                ToolTip.SetTip(c.State, d.Reason);
+                ToolTip.SetTip(c.State, d.Reason ?? L.T("L'adattatore USB di questo disco non le passa al PC.", "The USB adapter of this disk does not pass them on to the PC."));
             }
             SensorState? t = Find("Temperature");
             c.Temperature.Text = t == null ? "" : Look.Number(t.Value, t.Raw.Kind, t.Raw.Unit);
