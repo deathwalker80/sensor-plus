@@ -66,7 +66,12 @@ Check "at the address of the network and by name ($own)" ((Ask "http://${own}:80
 $h = Answer | ConvertFrom-Json
 Write-Host "      $($h.pc), $($h.windows): $($h.state), RAM $($h.memory.percent)%, disks $(@($h.disks).Count), findings $(@($h.findings | ForEach-Object code) -join ' ')"
 Check "it tells about this PC" ($h.pc -eq $env:COMPUTERNAME -and $h.memory.percent -gt 1 -and $h.memory.percent -lt 100 -and $h.windows -match "^Windows 1" -and $h.state -ne "starting")
-Check "no serial numbers of the disks" (-not (Get-CimInstance Win32_DiskDrive | Where-Object { $_.SerialNumber -and (Answer).Contains($_.SerialNumber.Trim()) }))
+# a virtual disk can have none, or one of a few digits that any text holds by chance: only true ones are looked for
+$answer = Answer
+$serials = @(Get-CimInstance Win32_DiskDrive | ForEach-Object { "$($_.SerialNumber)".Trim() })
+Write-Host "      serial numbers of the disks, how long: $(@($serials | ForEach-Object Length) -join ' ')"
+$told = @($serials | Where-Object { $_.Length -ge 6 -and $answer.Contains($_) })
+Check "no serial numbers of the disks" ($told.Count -eq 0 -and $answer -notmatch '"serial')
 Check "a name of the internet is refused" ((Ask "http://localhost:8085/api/health" @("-H", "Host: evil.example")) -ge 400)
 Check "nothing can be sent" ((Ask "http://localhost:8085/api/health" @("-X", "POST", "-d", "x")) -eq 405)
 Check "the page of all the PCs, with this one" ((Ask "http://localhost:8085/pcs") -eq 200 -and (Ask "http://localhost:8085/api/pcs") -eq 200 -and @((Answer | ConvertFrom-Json).pcs)[0].name -eq $env:COMPUTERNAME)
