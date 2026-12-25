@@ -362,6 +362,13 @@ internal sealed class DashboardPage : IPage
             Details();
         }
         _show.IsVisible = !_onPanel && !_fixed;
+        string show = on ? L.T("Senza Rainmeter", "Without Rainmeter") : L.T("Mostra sullo schermo", "Show on the screen");
+        if (_show.Content as string != show)
+        {
+            // already there through Rainmeter: the panel of Sensor Plus is only another way
+            _show.Content = show;
+            _show.Classes.Set("primary", !on);
+        }
         _hide.IsVisible = _onPanel;
         _unlock.IsVisible = on;
         _live.IsVisible = on || _onPanel || _fixed;
@@ -1216,7 +1223,7 @@ internal sealed class DashboardPage : IPage
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
             g.Children.Add(text);
             g.Children.Add(b.At(1));
-            var row = new Border { Child = g, Width = 236, Padding = new Thickness(10, 3, 3, 3), CornerRadius = new CornerRadius(8), Background = Look.Back };
+            var row = new Border { Child = g, Width = _body.Tag as string == "tall" ? 264 : 236, Padding = new Thickness(10, 3, 3, 3), CornerRadius = new CornerRadius(8), Background = Look.Back };
             ToolTip.SetTip(text, name);
             if (choose != null)
             {
@@ -1240,7 +1247,7 @@ internal sealed class DashboardPage : IPage
             }, it.Slot));
         }
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        head.Children.Add(Look.Text(L.T("Pezzi sulla plancia", "Pieces on the dashboard") + $"  {_board?.Pieces.Count ?? 0}", "h2"));
+        head.Children.Add(Look.Text(L.T("Pezzi", "Pieces") + $"  {_board?.Pieces.Count ?? 0}", "h2"));
         Button all = Look.Button(L.T("Togli tutto", "Remove everything"), Empty, "chip");
         all.IsVisible = _board is { Pieces.Count: > 0 };
         head.Children.Add(all.At(1));

@@ -273,6 +273,8 @@ foreach ((string name, int w, int h) in screens)
         Shot("a-dashboard-portrait");
         plancia.PretendMonitor(1024, 600);
         Shot("a-dashboard-small");
+        canvas.Choose(null);
+        Shot("a-dashboard-small-list");
         window.Go(6);
         Turn(1);
         Shot("b-accuracy-closed");

@@ -160,7 +160,7 @@ Shot "old-3"
 $now = Get-Content "$data\Rainmeter.ini" -Raw
 $open = [regex]::Matches($now, '\[SensorPlus\\Pieces\\\d\d\]\s+Active=1').Count
 $board = (Get-Content "$env:LOCALAPPDATA\Sensor-Plus\settings.json" -Raw | ConvertFrom-Json).Board
-$names = @($board.Pieces.Kind)
+$names = @($board.Pieces.Kind | ForEach-Object { ("Planet", "Gauge", "Ring", "Fan", "Value", "Bar", "Graph", "Network", "Music", "Volume", "Clock", "Text", "Panel")[[int]$_] })
 Write-Host "old dashboard: $($board.Pieces.Count) pieces ($names), $open open in Rainmeter"
 if ($now -match '\[SensorPlus\\(Planet|Network)\]\s+Active=1') { throw "the old skins are still open" }
 if ($open -lt 2 -or $open -ne $board.Pieces.Count) { throw "the pieces did not take the place of the old dashboard" }

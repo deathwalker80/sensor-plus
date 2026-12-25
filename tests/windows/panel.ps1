@@ -118,7 +118,7 @@ Press "Use Rainmeter"
 Start-Sleep 12
 Shot "panel-7-rainmeter"
 Check "the dashboard moved to Rainmeter" ((Active "SensorPlus\Pieces\01") -gt 0 -and (Panel) -eq [IntPtr]::Zero)
-Press "Show on the screen"
+Press "Without Rainmeter"
 Start-Sleep 12
 Shot "panel-8-back"
 Check "and back to the panel" ((Active "SensorPlus\Pieces\01") -eq 0 -and [Win]::IsWindowVisible((Panel)))
