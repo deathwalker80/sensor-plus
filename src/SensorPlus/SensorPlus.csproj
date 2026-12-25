@@ -17,7 +17,8 @@
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- .NET would unpack them in the Temp of the user: see Places.cs -->
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <!-- compressed inside, the whole program would be unpacked in the memory of every PC it runs on; msi and zip compress it anyway -->
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <PublishReadyToRun>true</PublishReadyToRun>
@@ -39,6 +40,10 @@
     <AvaloniaResource Include="Assets/**" />
     <EmbeddedResource Include="../../out/plugin/x64/SensorPlus.dll" LogicalName="plugin-x64" />
     <EmbeddedResource Include="../../out/plugin/x86/SensorPlus.dll" LogicalName="plugin-x86" />
+  </ItemGroup>
+  <!-- the program of the zip is one file: the libraries go inside it (build.sh publishes the other one first) -->
+  <ItemGroup Condition="'$(Portable)' == 'true'">
+    <EmbeddedResource Include="../../out/win-x64/*.dll" LogicalName="native/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Shots" />

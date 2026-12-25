@@ -6,7 +6,7 @@ SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWal
 It also has a dashboard of its own, for the desktop or for a small screen of any size, with an editor, and a web page that shows the
 health of the PC to the browsers of the local network.
 
-**Status: 0.1.7. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+**Status: 0.1.8. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Fan control is off until you turn it on, and has not been tried on
 a real motherboard yet. The dashboard and the setup of Rainmeter were tried on a test Windows with one screen; the comparison with
@@ -21,6 +21,7 @@ the first time.
 1. Close SpeedFan (only one program at a time can publish that data).
 2. Install the `.msi` and open Sensor Plus from the Start menu, or unzip and run `Sensor-Plus.exe`. It asks for administrator rights: the driver needs them.
 3. If Settings says that PawnIO is missing, press "Install PawnIO": the sensors appear by themselves.
+   "Start with Windows" from the zip starts a copy kept in Program Files, where only an administrator can change it.
 4. Settings > Import from SpeedFan: names and offsets; numbers in use move only if you say so.
 5. Dashboard page: choose the screen and press "Show here". Nothing else has to be installed.
 6. Rainmeter is optional. If you want its skins, the Rainmeter page installs it, and manages skins and layouts. Skins made for SpeedFan need nothing.

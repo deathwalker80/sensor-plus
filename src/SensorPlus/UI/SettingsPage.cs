@@ -110,7 +110,10 @@ internal sealed class SettingsPage : IPage
                 reverting = false;
             }
         });
-        StackPanel windowCard = Look.Column(4, Look.Text(L.T("Avvio e finestra", "Start and window"), "h2"), start, _startOutcome,
+        TextBlock copy = Look.Text(L.T("Usi la versione zip: Windows avvierà una copia in Programmi\\Sensor Plus Portable, che solo un amministratore può modificare.",
+            "You use the zip: Windows will start a copy in Program Files\\Sensor Plus Portable, which only an administrator can change."), "dim", true);
+        copy.IsVisible = !Preview && OperatingSystem.IsWindows() && !Places.Safe(Environment.ProcessPath!);
+        StackPanel windowCard = Look.Column(4, Look.Text(L.T("Avvio e finestra", "Start and window"), "h2"), start, copy, _startOutcome,
             Look.Check(L.T("Apri sempre ridotto vicino all'orologio", "Always open near the clock"), settings.StartHidden, on => _window.Engine.Change(s => s.StartHidden = on)),
             Look.Check(L.T("La X riduce vicino all'orologio invece di uscire", "The X hides near the clock instead of exiting"),
                 settings.CloseToTray, on => _window.Engine.Change(s => s.CloseToTray = on)));

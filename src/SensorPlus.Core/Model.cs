@@ -67,8 +67,14 @@ public sealed class SensorConfig
     /// <summary>Alarm at this value or below: a pump that stops, a fan that slows down.</summary>
     public double? Low { get; set; }
 
-    /// <summary>The low threshold of a pump was proposed once: if the user takes it away it does not come back.</summary>
+    /// <summary>The low threshold of a pump or a fan was proposed once: if the user takes it away it does not come back.</summary>
     public bool LowProposed { get; set; }
+
+    /// <summary>The thresholds of 0.1.8 were proposed once.</summary>
+    public bool LimitsProposed { get; set; }
+
+    /// <summary>Hidden once by the program, because it never moves: if the user shows it again it stays.</summary>
+    public bool StillJudged { get; set; }
 
     /// <summary>Position (0-31) in the SpeedFan-compatible block, one numbering for each of temperatures, fans, voltages.</summary>
     public int? Slot { get; set; }

@@ -35,10 +35,8 @@ public sealed class Updater
 
     private static Version Current => typeof(Updater).Assembly.GetName().Version!;
 
-    private static string InstalledFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Sensor Plus");
-
     /// <summary>In Program Files the MSI put it there, and the MSI must update it.</summary>
-    private static bool FromInstaller => string.Equals(Path.GetDirectoryName(Environment.ProcessPath), InstalledFolder, StringComparison.OrdinalIgnoreCase);
+    private static bool FromInstaller => string.Equals(Path.GetDirectoryName(Environment.ProcessPath), Places.Installed, StringComparison.OrdinalIgnoreCase);
 
     public void Start()
     {
@@ -99,15 +97,13 @@ public sealed class Updater
         _busy = true;
         try
         {
-            // Windows' own Temp: what an administrator writes there cannot be changed by a program without those rights
-            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", "SensorPlus-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(folder);
+            string folder = Places.NewTemporary();
             string file = await Updates.Download(_http, update, folder,
                 p => Dispatcher.UIThread.Post(() => Tell(L.T($"Scarico la {update.Version}: {p}%", $"Downloading {update.Version}: {p}%"), false)));
             string exe = Environment.ProcessPath!;
             if (FromInstaller)
             {
-                After($"start \"\" /wait msiexec /i \"{file}\" /passive /norestart & start \"\" \"{exe}\" & rmdir /s /q \"{folder}\"");
+                After($"start \"\" /wait \"{Places.System32("msiexec.exe")}\" /i \"{file}\" /passive /norestart & start \"\" \"{exe}\" & rmdir /s /q \"{folder}\"");
             }
             else
             {
@@ -144,9 +140,9 @@ public sealed class Updater
     }
 
     /// <summary>Runs the commands once this program has closed (ping: a wait of three seconds that needs no console).</summary>
-    private static void After(string commands) => Process.Start(new ProcessStartInfo("cmd.exe")
+    private static void After(string commands) => Process.Start(new ProcessStartInfo(Places.System32("cmd.exe"))
     {
-        Arguments = "/d /c \"ping -n 4 127.0.0.1 >nul & " + commands + "\"",
+        Arguments = "/d /c \"" + Places.System32("ping.exe") + " -n 4 127.0.0.1 >nul & " + commands + "\"",
         UseShellExecute = false,
         CreateNoWindow = true,
         WorkingDirectory = Environment.SystemDirectory,
@@ -165,5 +161,5 @@ public sealed class Updater
         Changed?.Invoke();
     }
 
-    public static void OpenPage(string url) => Process.Start(new ProcessStartInfo("explorer.exe", "\"" + url + "\"") { UseShellExecute = true });
+    public static void OpenPage(string url) => Process.Start(new ProcessStartInfo(Places.Explorer, "\"" + url + "\"") { UseShellExecute = true });
 }

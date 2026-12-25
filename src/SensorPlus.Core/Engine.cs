@@ -217,6 +217,7 @@ public sealed class Engine : IDisposable
         }
         changed |= Defaults.AssignSlots(_settings, readings);
         changed |= Defaults.WatchPumps(_settings, readings);
+        changed |= Defaults.AddThresholds(_settings, readings);
         // chosen again when the driver starts to answer: without it the CPU and the fans could not be proposed
         string basis = "2 " + (_source.DriverReady ? "driver" : "no driver");
         if (_settings.PinsBasis != basis && readings.Any(r => r.Value.HasValue))

@@ -33,6 +33,7 @@ public static class Program
         ShowRequest = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName);
         StartHidden = args.Contains("--hidden");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => WriteCrash(e.ExceptionObject.ToString() ?? "");
+        Places.LoadLibraries();
         return Build().StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
     }
 

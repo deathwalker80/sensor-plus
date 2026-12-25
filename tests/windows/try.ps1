@@ -34,6 +34,12 @@ function Try-Program($exe, $name) {
     if (Test-Path $crash) { Get-Content $crash }
     Check "$name stays open" (-not $p.HasExited)
     Check "$name shows its window" ($p.MainWindowTitle -eq "Sensor Plus")
+    # a program with administrator rights must not load anything from a folder that everybody can write
+    $strange = @($p.Modules | Where-Object { $_.FileName -like "$env:USERPROFILE\*" -and $_.FileName -ne $exe })
+    $strange | ForEach-Object { Write-Host "      $($_.FileName)" }
+    Check "$name loads no library from the folders of the user" ($strange.Count -eq 0)
+    $skia = @($p.Modules | Where-Object ModuleName -eq "libSkiaSharp.dll")
+    Check "$name draws with the library in $($skia[0].FileName)" ($skia.Count -eq 1 -and $skia[0].FileName -like "$env:ProgramFiles\*")
     Check "$name has read sensors" ((Get-Content $settings -Raw | ConvertFrom-Json).Sensors.PSObject.Properties.Count -gt 0)
     Stop-Process $p -Force
     $p.WaitForExit()
@@ -48,8 +54,29 @@ function Msi($options, $what) {
 
 $zip = (Get-ChildItem $Packages -Filter *.zip).FullName
 $msi = (Get-ChildItem $Packages -Filter *.msi).FullName
-Expand-Archive $zip unzipped
-Try-Program (Get-ChildItem unzipped -Recurse -Filter Sensor-Plus.exe).FullName "zip"
+Remove-Item "$env:TEMP\.net\Sensor-Plus" -Recurse -Force -ErrorAction SilentlyContinue
+$own = Join-Path $env:USERPROFILE "Downloads\sp"
+Expand-Archive $zip $own
+$loose = (Get-ChildItem $own -Recurse -Filter Sensor-Plus.exe).FullName
+
+# "Start with Windows" as the versions before wrote it: with full rights, a program in a folder of the user
+$action = New-ScheduledTaskAction -Execute $loose -Argument "--hidden"
+$who = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+Register-ScheduledTask -TaskName "Sensor Plus" -Action $action -Principal $who | Out-Null
+Try-Program $loose "zip"
+Check "nothing unpacked in the Temp of the user" (-not (Test-Path "$env:TEMP\.net\Sensor-Plus"))
+$kept = "$env:ProgramFiles\Sensor Plus Portable\Sensor-Plus.exe"
+$task = Get-ScheduledTask -TaskName "Sensor Plus"
+Check "start with Windows goes to the copy in Program Files" ($task.Actions[0].Execute -eq $kept -and $task.Principal.RunLevel -eq "Highest" -and $task.Actions[0].Arguments -eq "--hidden")
+Check "the copy is the same program" ((Get-FileHash $kept).Hash -eq (Get-FileHash $loose).Hash)
+$weak = @((Get-Acl $kept).Access | Where-Object { $_.IdentityReference -match "Users|Everyone|Authenticated" -and $_.FileSystemRights -match "Write|Modify|FullControl" })
+Check "only administrators can change it" ($weak.Count -eq 0)
+Start-ScheduledTask -TaskName "Sensor Plus"
+Start-Sleep -Seconds 15
+$started = Get-Process Sensor-Plus -ErrorAction SilentlyContinue | Where-Object Path -eq $kept
+Check "Windows starts it" (@($started).Count -ge 1)
+$started | Stop-Process -Force
+Unregister-ScheduledTask -TaskName "Sensor Plus" -Confirm:$false
 
 $folder = Join-Path $env:ProgramFiles "Sensor Plus"
 $link = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Sensor Plus.lnk"
@@ -75,7 +102,8 @@ Check "the program says $version" ((Get-Item "$folder\Sensor-Plus.exe").VersionI
 Check "program and shortcut in place" ((Test-Path "$folder\Sensor-Plus.exe") -and (Test-Path $link) -and (Test-Path "$folder\licenses"))
 Try-Program "$folder\Sensor-Plus.exe" "installed"
 Msi "/i `"$msi`"" "install-again"
-Check "the program is still in place" (Test-Path "$folder\Sensor-Plus.exe")
+Check "the program is still in place, with its libraries" ((Test-Path "$folder\Sensor-Plus.exe") -and @(Get-ChildItem $folder -Filter *.dll).Count -eq 5)
+Try-Program "$folder\Sensor-Plus.exe" "installed-again"
 Check "listed once" (@(Installed).Count -eq 1)
 schtasks.exe /create /tn "Sensor Plus" /sc once /st 23:59 /tr "notepad.exe" /f | Out-Null
 netsh.exe advfirewall firewall add rule "name=Sensor Plus web page" dir=in action=allow protocol=TCP localport=8085 profile=private | Out-Null

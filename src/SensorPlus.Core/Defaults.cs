@@ -47,8 +47,43 @@ public static class Defaults
             HardwareClass.Gpu => memory || hotSpot ? (90, 100) : (75, 85),
             HardwareClass.Storage => r.Id.Contains("nvme", StringComparison.OrdinalIgnoreCase)
                 || r.Hardware.Contains("nvme", StringComparison.OrdinalIgnoreCase) ? (65, 75) : (50, 60),
+            // the makers give 85 degrees as the limit of the modules
+            HardwareClass.Memory => (65, 80),
+            HardwareClass.Motherboard => Board(r.Name),
             _ => (null, null),
         };
+    }
+
+    /// <summary>Only what has a name: of a probe called "Temperature #3" nobody knows what is too much.</summary>
+    private static (double?, double?) Board(string name)
+    {
+        bool Has(string s) => name.Contains(s, StringComparison.OrdinalIgnoreCase);
+        return Has("VRM") ? (90, 105)
+            : Has("CPU") ? (85, 95)
+            : Has("Chipset") || Has("PCH") ? (80, 95)
+            : Has("Motherboard") || Has("System") ? (60, 75)
+            : (null, null);
+    }
+
+    /// <summary>The thresholds of RAM and motherboard came with 0.1.8: given once to the sensors that had none, then they are the user's.</summary>
+    public static bool AddThresholds(Settings settings, IReadOnlyList<Reading> all)
+    {
+        bool changed = false;
+        foreach (Reading r in all.Where(r => r.Kind == SensorKind.Temperature && r.Class is HardwareClass.Memory or HardwareClass.Motherboard))
+        {
+            SensorConfig c = settings.Sensors[r.Id];
+            if (c.LimitsProposed)
+            {
+                continue;
+            }
+            (double? wanted, double? warning) = Thresholds(r);
+            if (c.Wanted == null && c.Warning == null)
+            {
+                (c.Wanted, c.Warning) = (wanted, warning);
+            }
+            c.LimitsProposed = changed = true;
+        }
+        return changed;
     }
 
     public static bool IsPump(string name) => name.Contains("Pump", StringComparison.OrdinalIgnoreCase);

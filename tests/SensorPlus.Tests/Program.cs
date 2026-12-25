@@ -455,6 +455,45 @@ string[] cfg =
 }
 
 {
+    DateTime t0 = new(2026, 12, 25);
+    List<HistoryPoint> Line(int n, Func<int, double> v) => Enumerable.Range(0, n).Select(i => new HistoryPoint(t0.AddMinutes(i), v(i), v(i) - 5, v(i) + 5)).ToList();
+    List<HistoryPoint> Flat(int n, double v) => Enumerable.Range(0, n).Select(i => new HistoryPoint(t0.AddMinutes(i), v, v, v)).ToList();
+    Check("habits: a fan that never stops gets an alarm at half of its slowest", Habits.Low(Line(480, i => 588 + i % 60)) == 250 && Habits.Low(Line(2000, i => i < 1500 ? 5 : 1010)) == 500);
+    Check("habits: not a fan that stops by itself, nor one seen for a short time", Habits.Low(Line(480, i => i == 200 ? 5 : 900)) == null && Habits.Low(Line(479, _ => 900)) == null);
+    Check("habits: a probe that never moves", Habits.Still(Flat(600, 68.85), Line(600, i => 30 + i / 60)) && !Habits.Still(Line(600, i => 30 + i / 60), Line(600, i => 30 + i / 60))
+        && !Habits.Still(Flat(600, 68.85), Flat(600, 40)));
+    Reading Of(string id, HardwareClass c, string name, SensorKind k, double v) => new(id, "Part", c, name, k, "", v, null);
+    Reading[] those = [Of("/lpc/x/0/fan/0", HardwareClass.Motherboard, "Chassis Fan", SensorKind.Fan, 600), Of("/gpu/0/fan/1", HardwareClass.Gpu, "GPU Fan", SensorKind.Fan, 900),
+        Of("/nvme/k/temperature/0", HardwareClass.Storage, "Temperature", SensorKind.Temperature, 40), Of("/nvme/k/temperature/2", HardwareClass.Storage, "Temperature #2", SensorKind.Temperature, 68.85),
+        Of("/memory/dimm/0/temperature/0", HardwareClass.Memory, "DIMM #0", SensorKind.Temperature, 45), Of("/lpc/x/0/temperature/3", HardwareClass.Motherboard, "Temperature #3", SensorKind.Temperature, 45),
+        Of("/lpc/ec/temperature/3", HardwareClass.Motherboard, "VRM", SensorKind.Temperature, 50)];
+    var s = new Settings();
+    foreach (Reading r in those)
+    {
+        s.Sensors[r.Id] = new SensorConfig { Id = r.Id };
+    }
+    s.Sensors["/lpc/ec/temperature/3"].Warning = 70;
+    bool first = Defaults.AddThresholds(s, those);
+    Check("thresholds: RAM gets them, a probe without a name does not, the ones of the user stay", first && s.Sensors["/memory/dimm/0/temperature/0"] is { Wanted: 65, Warning: 80 }
+        && s.Sensors["/lpc/x/0/temperature/3"].Warning == null && s.Sensors["/lpc/ec/temperature/3"] is { Wanted: null, Warning: 70 });
+    s.Sensors["/memory/dimm/0/temperature/0"].Warning = s.Sensors["/memory/dimm/0/temperature/0"].Wanted = null;
+    Check("thresholds: taken away, they do not come back", !Defaults.AddThresholds(s, those) && s.Sensors["/memory/dimm/0/temperature/0"].Warning == null);
+    int reads = 0;
+    Action<Settings>? change = Habits.Look([.. those.Select(r => State2(r, s.Sensors[r.Id]))], t0, (ids, _, _) =>
+    {
+        reads++;
+        return ids.ToDictionary(id => id, id => id.EndsWith("/2") ? Flat(600, 68.85) : id.Contains("fan") ? Line(600, _ => 600) : Line(600, i => 30 + i / 60));
+    });
+    change!(s);
+    Check("habits: applied to the right sensors", s.Sensors["/lpc/x/0/fan/0"] is { Low: 250, LowProposed: true } && s.Sensors["/gpu/0/fan/1"].Low == null
+        && s.Sensors["/nvme/k/temperature/2"] is { Hidden: true, StillJudged: true } && !s.Sensors["/nvme/k/temperature/0"].Hidden);
+    Check("habits: nothing left to judge, no file read", Habits.Look([.. those.Select(r => State2(r, s.Sensors[r.Id]))], t0, (_, _, _) => throw new InvalidOperationException()) == null && reads == 1);
+    SensorState State2(Reading r, SensorConfig c) => new() { Raw = r, Config = c, Value = r.Value };
+    Check("readings: what a missing probe says is not a temperature", LhmSource.NoProbe(HardwareClass.Motherboard, SensorKind.Temperature, -1) && LhmSource.NoProbe(HardwareClass.Gpu, SensorKind.Temperature, 0)
+        && !LhmSource.NoProbe(HardwareClass.Storage, SensorKind.Temperature, -5) && !LhmSource.NoProbe(HardwareClass.Motherboard, SensorKind.Fan, 0) && !LhmSource.NoProbe(HardwareClass.Gpu, SensorKind.Temperature, 31));
+}
+
+{
     List<FanPoint> usual = FanCurve.Usual();
     Check("curve: straight lines, minimum, full speed", FanCurve.At(usual, 20) == 30 && FanCurve.At(usual, 62.5) == 50 && FanCurve.At(usual, 90) == 100 && FanCurve.At(usual, 200) == 100);
     List<FanPoint> odd = FanCurve.Clean([new() { Temperature = 80, Percent = 5 }, new() { Temperature = 40, Percent = 60 }]);

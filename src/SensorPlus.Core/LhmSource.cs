@@ -340,12 +340,16 @@ public sealed class LhmSource(bool ramModules, string? diary = null) : ISensorSo
 
     /// <summary>
     /// Without the driver the library gives zeros for CPU and motherboard, which look like readings and are not. Only the
-    /// load of the CPU comes from Windows. A probe that is not connected gives 0 or a fixed value far below zero (-40, -63).
+    /// load of the CPU comes from Windows. A probe that is not connected gives 0, -1 or a fixed value far below zero (-40, -63); a card or
+    /// a disk that did not answer in time gives 0.
     /// </summary>
     private bool Believable(HardwareClass c, SensorKind kind, double? value) =>
-        c is not (HardwareClass.Cpu or HardwareClass.Motherboard)
-        || ((DriverReady || (c == HardwareClass.Cpu && kind == SensorKind.Load))
-            && !(kind == SensorKind.Temperature && value is (0 or < -30)));
+        c is not (HardwareClass.Cpu or HardwareClass.Motherboard) ? !NoProbe(c, kind, value)
+        : ((DriverReady || (c == HardwareClass.Cpu && kind == SensorKind.Load))
+            && !NoProbe(c, kind, value));
+
+    public static bool NoProbe(HardwareClass c, SensorKind kind, double? value) =>
+        kind == SensorKind.Temperature && (value is (0 or < -30) || (c == HardwareClass.Motherboard && value < 0));
 
     private static HardwareClass ClassOf(HardwareType t) => t switch
     {

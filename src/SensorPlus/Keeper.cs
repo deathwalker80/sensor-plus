@@ -14,6 +14,11 @@ internal sealed class Keeper : IDisposable
     private DateTime _quietUntil = DateTime.MinValue;
     private DateTime _sounded = DateTime.MinValue;
 
+    /// <summary>Next time the history is asked what it teaches. Not at the start, when there is already a lot to do.</summary>
+    private DateTime _learn = DateTime.UtcNow + FirstLesson;
+
+    public static TimeSpan FirstLesson { get; } = TimeSpan.FromMinutes(5);
+
     public HistoryStore History { get; }
     public FanControl Fans { get; }
 
@@ -80,6 +85,11 @@ internal sealed class Keeper : IDisposable
         {
             HistoryProblem = e.Message;
         }
+        if (days > 0 && !s.Playing && DateTime.UtcNow >= _learn)
+        {
+            _learn = DateTime.UtcNow + TimeSpan.FromHours(6);
+            new Thread(() => Learn(s)) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "Habits" }.Start();
+        }
         if (active && sound && !Quiet && (events.Any(e => e.Begins) || DateTime.Now - _sounded > TimeSpan.FromMinutes(1)) && OperatingSystem.IsWindows())
         {
             _sounded = DateTime.Now;
@@ -88,6 +98,21 @@ internal sealed class Keeper : IDisposable
         if (events.Count > 0)
         {
             Alarmed?.Invoke();
+        }
+    }
+
+    private void Learn(Snapshot s)
+    {
+        try
+        {
+            if (Habits.Look(s.Sensors, s.Time, (ids, from, to) => History.Read(ids, from, to, int.MaxValue)) is { } change)
+            {
+                _engine.Change(change);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // files in use: at the next time
         }
     }
 

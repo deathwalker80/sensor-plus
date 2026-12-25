@@ -32,15 +32,27 @@ public static class WindowsTools
     }
 
     public static bool StartsWithWindows() =>
-        OperatingSystem.IsWindows() && Run("schtasks.exe", "/query", "/tn", TaskName).code == 0;
+        OperatingSystem.IsWindows() && Run(Places.System32("schtasks.exe"), "/query", "/tn", TaskName).code == 0;
 
     /// <summary>The program was moved, or installed after having been tried from the zip: the start with Windows follows it.</summary>
     public static void FollowProgram()
     {
-        (int code, string output) = Run("schtasks.exe", "/query", "/tn", TaskName, "/xml");
-        if (code == 0 && !output.Contains(SecurityElement.Escape(Environment.ProcessPath!)!, StringComparison.OrdinalIgnoreCase))
+        (int code, string output) = Run(Places.System32("schtasks.exe"), "/query", "/tn", TaskName, "/xml");
+        if (code != 0)
         {
-            SetStartWithWindows(true);
+            return;
+        }
+        try
+        {
+            if (!output.Contains("<Command>" + SecurityElement.Escape(Places.ForStart()) + "</Command>", StringComparison.OrdinalIgnoreCase))
+            {
+                SetStartWithWindows(true);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // no room for the copy: a start from a folder that anybody can write is worse than none
+            SetStartWithWindows(false);
         }
     }
 
@@ -52,11 +64,21 @@ public static class WindowsTools
     {
         if (!on)
         {
-            (int code, string output) = Run("schtasks.exe", "/delete", "/tn", TaskName, "/f");
+            (int code, string output) = Run(Places.System32("schtasks.exe"), "/delete", "/tn", TaskName, "/f");
+            Places.DropCopy();
             return code == 0 ? null : output;
         }
+        string start;
+        try
+        {
+            start = Places.ForStart();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return e.Message;
+        }
         string user = SecurityElement.Escape(WindowsIdentity.GetCurrent().Name)!;
-        string exe = SecurityElement.Escape(Environment.ProcessPath!)!;
+        string exe = SecurityElement.Escape(start)!;
         string xml = $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -72,16 +94,21 @@ public static class WindowsTools
               <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>--hidden</Arguments></Exec></Actions>
             </Task>
             """;
-        string file = Path.Combine(Path.GetTempPath(), "SensorPlus-" + Guid.NewGuid().ToString("N") + ".xml");
+        string folder = Places.NewTemporary();
+        string file = Path.Combine(folder, "task.xml");
         try
         {
             File.WriteAllText(file, xml, Encoding.Unicode);
-            (int code, string output) = Run("schtasks.exe", "/create", "/tn", TaskName, "/xml", file, "/f");
+            (int code, string output) = Run(Places.System32("schtasks.exe"), "/create", "/tn", TaskName, "/xml", file, "/f");
+            if (code == 0 && !start.StartsWith(Places.Portable, StringComparison.OrdinalIgnoreCase))
+            {
+                Places.DropCopy();
+            }
             return code == 0 ? null : output;
         }
         finally
         {
-            File.Delete(file);
+            Directory.Delete(folder, true);
         }
     }
 
@@ -93,12 +120,12 @@ public static class WindowsTools
     /// </summary>
     public static string? Firewall(int? port)
     {
-        Run("netsh.exe", "advfirewall", "firewall", "delete", "rule", "name=" + RuleName);
+        Run(Places.System32("netsh.exe"), "advfirewall", "firewall", "delete", "rule", "name=" + RuleName);
         if (port == null)
         {
             return null;
         }
-        (int code, string output) = Run("netsh.exe", "advfirewall", "firewall", "add", "rule", "name=" + RuleName, "dir=in", "action=allow", "protocol=TCP",
+        (int code, string output) = Run(Places.System32("netsh.exe"), "advfirewall", "firewall", "add", "rule", "name=" + RuleName, "dir=in", "action=allow", "protocol=TCP",
             "localport=" + port.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), "profile=private,domain",
             "remoteip=localsubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16");
         return code == 0 ? null : output;
@@ -122,14 +149,41 @@ public static class WindowsTools
 
     /// <summary>Through Explorer: started from here the browser would have administrator rights.</summary>
     public static void OpenPage(string address) =>
-        Process.Start(new ProcessStartInfo("explorer.exe", "\"" + address + "\"") { UseShellExecute = false })?.Dispose();
+        Process.Start(new ProcessStartInfo(Places.Explorer, "\"" + address + "\"") { UseShellExecute = false })?.Dispose();
 
-    /// <summary>PawnIO from winget, in a window the user can see.</summary>
-    public static void InstallDriver() => Process.Start(new ProcessStartInfo("cmd.exe",
-        "/k winget install --exact --id namazso.PawnIO --source winget") { UseShellExecute = true });
+    /// <summary>
+    /// PawnIO from winget, in a window the user can see. By name Windows would take the winget of the user's own folder: the real one is in a
+    /// folder that belongs to Windows. Without it, the page of PawnIO.
+    /// </summary>
+    public static void InstallDriver()
+    {
+        if (Winget() is { } winget)
+        {
+            Process.Start(new ProcessStartInfo(Places.System32("cmd.exe"),
+                $"/k \"\"{winget}\" install --exact --id namazso.PawnIO --source winget\"") { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory })?.Dispose();
+        }
+        else
+        {
+            OpenPage("https://pawnio.eu/");
+        }
+    }
+
+    public static string? Winget()
+    {
+        try
+        {
+            string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+            return Directory.GetDirectories(apps, "Microsoft.DesktopAppInstaller_*__8wekyb3d8bbwe").Select(d => Path.Combine(d, "winget.exe")).Where(File.Exists)
+                .OrderByDescending(f => Version.TryParse(f.Split('_')[1], out Version? v) ? v : new Version()).FirstOrDefault();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     public static void OpenFolder(string path) =>
-        Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo(Places.Explorer, "\"" + path + "\"") { UseShellExecute = true });
 
     public static string RainmeterData =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Rainmeter");
@@ -170,7 +224,7 @@ public static class WindowsTools
         }
         if (!Boards.RainmeterLink.Open)
         {
-            using Process? p = Process.Start(new ProcessStartInfo("explorer.exe", "\"" + exe + "\"") { UseShellExecute = false });
+            using Process? p = Process.Start(new ProcessStartInfo(Places.Explorer, "\"" + exe + "\"") { UseShellExecute = false });
         }
         for (int i = 0; i < 100; i++)
         {
@@ -188,8 +242,7 @@ public static class WindowsTools
     /// <summary>Downloads Rainmeter from its project, checks it and installs it with its usual choices, without questions.</summary>
     public static async Task InstallRainmeter(HttpClient http, Action<int> percent)
     {
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", "SensorPlus-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
+        string folder = Places.NewTemporary();
         try
         {
             Core.Update setup = Core.Updates.Rainmeter(await http.GetStringAsync(Core.Updates.RainmeterLatest));

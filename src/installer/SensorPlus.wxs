@@ -20,6 +20,7 @@
                         Icon="SensorPlus.ico" Advertise="no" Description="Temperatures, fans, voltages and disks" />
             </File>
           </Component>
+          <?include libraries.wxi ?>
           <Component Id="License" Guid="*"><File Id="LicenseFile" Source="../../LICENSE" Name="LICENSE.txt" KeyPath="yes" /></Component>
           <Component Id="Notices" Guid="*"><File Id="NoticesFile" Source="../../THIRD-PARTY-NOTICES.md" KeyPath="yes" /></Component>
           <Directory Id="Licenses" Name="licenses">
@@ -33,6 +34,7 @@
 
     <Feature Id="Main" Title="Sensor Plus" Level="1">
       <ComponentRef Id="Program" />
+      <?include librefs.wxi ?>
       <ComponentRef Id="License" />
       <ComponentRef Id="Notices" />
       <ComponentRef Id="LicenseTexts" />
