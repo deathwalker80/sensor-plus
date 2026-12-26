@@ -12,12 +12,14 @@ jobs:
           set SSH_ASKPASS_REQUIRE=force
           set DISPLAY=x
           call kit\1-crea-la-chiave.cmd < nul
-          echo ---- again
-          call kit\1-crea-la-chiave.cmd < nul
-          icacls kit\chiave-sensor-plus
-          call kit\2-firma.cmd < nul
           copy kit\chiave-sensor-plus kit\copia
-          C:\Windows\System32\OpenSSH\ssh-keygen.exe -y -f kit\copia
+          del kit\chiave-sensor-plus
+          ren kit\copia chiave-sensor-plus
+          call kit\2-firma.cmd < nul
+          mkdir empty & copy kit\1-crea-la-chiave.cmd empty
+          echo @echo.> %TEMP%\ask.cmd
+          call empty\1-crea-la-chiave.cmd < nul
+          dir /b empty
           exit /b 0
       - uses: actions/upload-artifact@v4
         with: { name: signed, path: kit }

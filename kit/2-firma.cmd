@@ -20,6 +20,8 @@ echo.
 type "%F%"
 echo.
 if exist "%F%.sig" del "%F%.sig"
+rem una chiave ripresa dalla chiavetta torna leggibile solo da te, altrimenti OpenSSH la rifiuta
+icacls "%K%" /inheritance:r /grant:r "%USERDOMAIN%\%USERNAME%:F" >nul
 "%S%" -Y sign -n sensor-plus-release -f "%K%" "%F%"
 if not exist "%F%.sig" (
     echo Firma non fatta.
@@ -28,5 +30,5 @@ if not exist "%F%.sig" (
 )
 type "%F%.sig" | clip
 echo.
-echo Firma fatta e gia copiata: incollala in chat.
+echo Firma fatta e gia' copiata: incollala in chat.
 pause
