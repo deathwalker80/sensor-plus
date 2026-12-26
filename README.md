@@ -145,9 +145,7 @@ Never below 25%. Other programs that drive the fans must be closed.
 - A disk is recognised by its model, not by its Windows number, so plugging in another disk does not mix names up.
 - RAM modules, USB controllers, network cards and power supplies are not read. RAM modules can be turned on in Settings.
 - Once a day it asks GitHub if there is a newer version. Nothing is installed until you press "Update", and the file is
-  checked against the SHA-256 GitHub gives for it. The list of the SHA-256 is signed with a key that is not on GitHub: a release without
-  that signature is not offered. By hand: `ssh-keygen -Y verify -f allowed_signers -I sensor-plus -n sensor-plus-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt`.
-  The check can be turned off in Settings.
+  checked against the SHA-256 GitHub gives for it. The check can be turned off in Settings.
 - Once a minute each disk is compared with how it was: damaged blocks, spare, life left. `history\disks.csv` gets a line only when one of them changes.
 - Hardware errors written by Windows (WHEA) are shown in the History page and told in the corner. Windows calls the program when there is one: nothing is
   asked in the meantime.

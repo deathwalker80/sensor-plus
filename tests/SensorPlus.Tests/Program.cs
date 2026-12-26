@@ -354,7 +354,7 @@ string[] cfg =
     const string home = "https://github.com/deathwalker80/sensor-plus/";
     string sum = new('a', 64);
     string Json(string tag, string file, string url, string digest) =>
-        $$"""{"tag_name":"{{tag}}","assets":[{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/deathwalker80/sensor-plus/s"},{"name":"SHA256SUMS.txt.sig","browser_download_url":"https://github.com/deathwalker80/sensor-plus/s.sig"},{"name":"{{file}}","browser_download_url":"{{url}}","digest":"{{digest}}"}]}""";
+        $$"""{"tag_name":"{{tag}}","assets":[{"name":"SHA256SUMS.txt","browser_download_url":"x"},{"name":"{{file}}","browser_download_url":"{{url}}","digest":"{{digest}}"}]}""";
     var now = new Version(0, 1, 0, 0);
     bool Refused(string json)
     {
@@ -374,37 +374,6 @@ string[] cfg =
     Check("update: same or older version, nothing", Updates.Newer(good.Replace("0.2.0", "0.1.0"), now, true) == null && Updates.Newer(good, new Version(0, 3, 0), true) == null);
     Check("update: file from elsewhere, without SHA-256 or missing, refused", Refused(good.Replace(home, "https://example.com/"))
         && Refused(good.Replace("sha256:", "md5:")) && Refused(good.Replace(".msi", ".exe")) && Refused(good.Replace("v0.2.0", "next")));
-
-    Check("update: a release without its signature is refused", Refused(good.Replace("SHA256SUMS.txt.sig", "other")));
-    {
-        // made with ssh-keygen: ecdsa key "a" signs, key "b" is another one
-        string at = Path.Combine(AppContext.BaseDirectory, "signed");
-        byte[] sums = File.ReadAllBytes(Path.Combine(at, "sums.txt"));
-        string by(string f) => File.ReadAllText(Path.Combine(at, f));
-        IReadOnlyList<byte[]> a = ReleaseKey.Keys("# x\nsensor-plus " + by("a.pub")), b = ReleaseKey.Keys("sensor-plus " + by("b.pub"));
-        Check("signature: many of them, all taken", Enumerable.Range(1, 12).All(i => ReleaseKey.Signed(sums, by($"{i}.sig"), a)));
-        Check("signature: of another key, or on another text, refused", !ReleaseKey.Signed(sums, by("1.sig"), b) && !ReleaseKey.Signed([.. sums, 10], by("1.sig"), a) && !ReleaseKey.Signed(sums, by("1.sig"), []));
-        Check("signature: made for something else, refused", !ReleaseKey.Signed(sums, by("other.sig"), a));
-        string whole = by("1.sig");
-        Check("signature: spoiled anywhere, refused and never an error", Enumerable.Range(0, whole.Length).All(i => whole[i] == '\n' || !ReleaseKey.Signed(sums, whole[..i] + (whole[i] == 'A' ? 'B' : 'A') + whole[(i + 1)..], a))
-            && Enumerable.Range(0, whole.Length - 2).All(i => !ReleaseKey.Signed(sums, whole[..i], a)) && !ReleaseKey.Signed(sums, "", a));
-        Check("signature: this program has its key", ReleaseKey.Own.Count > 0);
-        var next = new Update(new Version(0, 2, 0), "", "Sensor-Plus-0.2.0.msi", "", new string('a', 64));
-        Updates.Trust(next, sums, by("1.sig"), a);
-        bool No(Update u, IReadOnlyList<byte[]> keys)
-        {
-            try
-            {
-                Updates.Trust(u, sums, by("1.sig"), keys);
-                return false;
-            }
-            catch (InvalidDataException)
-            {
-                return true;
-            }
-        }
-        Check("update: only what is in the signed list, by name and SHA-256", No(next, b) && No(next with { File = "Sensor-Plus-0.3.0.msi" }, a) && No(next with { Sha256 = new string('b', 64) }, a));
-    }
 
     // a small server on this PC: the file is kept only if its SHA-256 is the one announced
     byte[] content = new byte[300_000];
