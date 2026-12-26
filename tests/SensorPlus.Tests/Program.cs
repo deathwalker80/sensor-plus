@@ -967,7 +967,8 @@ string[] cfg =
 
     string place = Path.Combine(folder, "trend");
     var trend = new DiskTrend(place);
-    DateTime t0 = DateTime.Now.AddDays(-2);
+    // from three in the morning: what follows lasts nine hours and must stay in one day
+    DateTime t0 = DateTime.Today.AddDays(-2).AddHours(3);
     DiskState D(double? life, double? spare, long? damage, string key = "AB") => new("/nvme/x", "Disk", "C:", DiskHealth.Good, null, false, new DiskWear(key, life, spare, damage));
     int minute = 0;
     List<Trouble> See(DiskState d) => trend.Look([d], t0.AddMinutes(minute++), true);
