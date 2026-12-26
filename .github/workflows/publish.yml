@@ -1,0 +1,38 @@
+name: Publish a signed release
+
+# Started by hand, with the signature of SHA256SUMS.txt made on the PC of the author. Checks the signature and the files of the draft
+# against it, attaches the signature and publishes the release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.9)"
+        required: true
+      signature:
+        description: "SHA256SUMS.txt.sig in base64, on one line"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      SIGNATURE: ${{ inputs.signature }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh release download "$TAG" -D files
+      - name: The signature is of the author, the files are the signed ones
+        run: |
+          cd files
+          printf '%s' "$SIGNATURE" | base64 -d > SHA256SUMS.txt.sig
+          ssh-keygen -Y verify -f ../allowed_signers -I sensor-plus -n sensor-plus-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt
+          sha256sum -c --strict SHA256SUMS.txt
+          grep -q "  Sensor-Plus-${TAG#v}.msi$" SHA256SUMS.txt
+          grep -q "  Sensor-Plus-${TAG#v}.zip$" SHA256SUMS.txt
+      - run: gh release upload "$TAG" files/SHA256SUMS.txt.sig --clobber
+      - run: gh release edit "$TAG" --draft=false --latest

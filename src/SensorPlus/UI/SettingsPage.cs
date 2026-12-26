@@ -133,7 +133,7 @@ internal sealed class SettingsPage : IPage
             Look.Check(L.T("Mostra una finestrella quando scatta un allarme", "Show a small window when an alarm begins"),
                 settings.AlarmWindow, on => _window.Engine.Change(s => s.AlarmWindow = on)),
             Look.Check(L.T("Con un suono", "With a sound"), settings.AlarmSound, on => _window.Engine.Change(s => s.AlarmSound = on)),
-            keep);
+            keep, RescueCard(settings));
 
         StackPanel reportCard = Look.Column(10, Look.Text(L.T("Diagnostica", "Diagnostics"), "h2"),
             Look.Text(L.T("Il rapporto completo dell'hardware contiene i numeri di serie: resta sul PC, non pubblicarlo.",
@@ -415,8 +415,32 @@ internal sealed class SettingsPage : IPage
         t.Foreground = good ? Look.Good : Look.Warn;
     }
 
+    private readonly TextBlock _pump = Look.Text("", "dim", true);
+
+    private Control RescueCard(Settings settings)
+    {
+        var at = new ComboBox { Width = 130, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (int t in Rescue.Limits)
+        {
+            at.Items.Add(t + "°C");
+        }
+        at.SelectedIndex = Math.Max(0, Array.FindLastIndex(Rescue.Limits, t => t <= settings.RescueAt));
+        at.SelectionChanged += (_, _) => _window.Engine.Change(s => s.RescueAt = Rescue.Limits[at.SelectedIndex]);
+        var over = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        over.Children.Add(Look.Text(L.T("e la CPU supera", "and the CPU goes over")));
+        over.Children.Add(at.At(1));
+        return Look.Column(4,
+            Look.Check(L.T("Spegni il PC se la pompa del liquido si ferma", "Turn the PC off if the liquid cooling pump stops"), settings.Rescue, on => _window.Engine.Change(s => s.Rescue = on)),
+            over, _pump);
+    }
+
     public void Display(Snapshot s)
     {
+        string? pump = s.Sensors.FirstOrDefault(x => Rescue.IsPump(x) && x.Max >= 800)?.Name;
+        _pump.Text = pump == null
+            ? L.T("Nessuna pompa che gira fra le ventole lette: non può scattare.", "No turning pump among the fans that are read: it cannot act.")
+            : L.T($"Sorveglia {pump}. Avvisa per 60 secondi, con un pulsante per annullare, poi chiude tutto anche senza salvare.",
+                $"It watches {pump}. It warns for 60 seconds, with a button to stop it, then closes everything, saved or not.");
         Playing();
         Weigh();
         _driverText.Text = s.DriverReady

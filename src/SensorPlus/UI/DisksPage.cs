@@ -10,7 +10,7 @@ namespace SensorPlus.UI;
 /// <summary>A card for each disk: letters, state, space, wear, hours and data written.</summary>
 internal sealed class DisksPage : IPage
 {
-    private sealed record Card(TextBlock State, TextBlock Temperature, Border Bar, TextBlock Space, TextBlock[] Values);
+    private sealed record Card(TextBlock State, TextBlock Temperature, Border Bar, TextBlock Space, TextBlock[] Values, TextBlock Worse);
 
     private readonly WrapPanel _cards = new() { ItemSpacing = 12, LineSpacing = 12 };
     private readonly TextBlock _none = Look.Text(L.T("Cerco i dischi...", "Looking for disks..."), "dim");
@@ -19,8 +19,11 @@ internal sealed class DisksPage : IPage
 
     public Control View { get; }
 
-    public DisksPage()
+    private readonly MainWindow _window;
+
+    public DisksPage(MainWindow window)
     {
+        _window = window;
         var g = new Grid { Margin = new Thickness(16) };
         g.Children.Add(_cards);
         g.Children.Add(_none);
@@ -83,6 +86,10 @@ internal sealed class DisksPage : IPage
             c.Space.Text = used is { } u
                 ? L.T($"{u:0}% pieno", $"{u:0}% full") + (total is { } all ? ", " + Look.Number(all * (100 - u) / 100, SensorKind.Other, "B") + L.T(" liberi su ", " free of ") + Look.Number(all, SensorKind.Other, "B") : "")
                 : L.T("Spazio non leggibile", "Space not readable");
+            string name = (d.Drive == null ? "" : d.Drive + " ") + d.Model;
+            Trouble? worse = _window.Keeper.Troubles.FirstOrDefault(t => t.OfDisk && t.Name == name);
+            c.Worse.IsVisible = worse != null;
+            c.Worse.Text = worse == null ? "" : worse.Time.ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture) + TroubleWindow.Sentence(worse)[name.Length..];
             string[] values =
             [
                 Shown("Life", v => v.ToString("0") + "%"),
@@ -137,7 +144,10 @@ internal sealed class DisksPage : IPage
             row.Children.Add((values[i] = Look.Text("")).At(1));
             table.Children.Add(row);
         }
-        _shown[d.Id] = new Card(state, temperature, bar, space, values);
-        return Look.Card(Look.Column(12, head, Look.Column(6, room, space), table));
+        TextBlock worse = Look.Text("", null, true);
+        worse.Foreground = Look.Warn;
+        worse.FontSize = 12;
+        _shown[d.Id] = new Card(state, temperature, bar, space, values, worse);
+        return Look.Card(Look.Column(12, head, Look.Column(6, room, space), table, worse));
     }
 }

@@ -22,6 +22,29 @@ if (args.Length == 4 && args[0] == "--holder")
     }
 }
 
+if (args.Length == 1 && args[0] == "--windows")
+{
+    // on Windows: a line written in the log is heard at once, and the shutdown is taken and stopped
+    int heard = 0;
+    using var log = new EventLog.Watch("*[System[Provider[@Name='SensorPlusTrial']]]", () => Interlocked.Increment(ref heard));
+    using var real = new EventLog.Watch(HardwareErrors.Query, () => { });
+    var write = System.Diagnostics.Process.Start("eventcreate.exe", ["/L", "SYSTEM", "/T", "WARNING", "/SO", "SensorPlusTrial", "/ID", "17", "/D", "trial"]);
+    write.WaitForExit();
+    for (int i = 0; i < 50 && heard == 0; i++)
+    {
+        Thread.Sleep(100);
+    }
+    List<Trouble> written = HardwareErrors.Group(EventLog.Read("*[System[Provider[@Name='SensorPlusTrial']]]"));
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    int errors = HardwareErrors.Group(EventLog.Read(HardwareErrors.LastMonth)).Count;
+    Console.WriteLine($"heard {heard}, read {written.Count}, hardware errors of the month {errors} in {clock.ElapsedMilliseconds} ms");
+    string? off = Power.Off(600, "Sensor Plus: trial");
+    string? again = Power.Cancel();
+    string? nothing = Power.Cancel();
+    Console.WriteLine($"shutdown: {off ?? "taken"}, stopped: {again ?? "yes"}, nothing left to stop: {nothing ?? "?"}");
+    return log.Works && real.Works && heard > 0 && written is [{ Code: "whea-pcie", Severe: false }] && off == null && again == null && nothing != null ? 0 : 1;
+}
+
 if (args.Length == 3 && args[0] == "--dashboard")
 {
     // on Windows, with Rainmeter open: invented sensors published for real, the dashboard installed, then changed live by the words read
@@ -331,7 +354,7 @@ string[] cfg =
     const string home = "https://github.com/deathwalker80/sensor-plus/";
     string sum = new('a', 64);
     string Json(string tag, string file, string url, string digest) =>
-        $$"""{"tag_name":"{{tag}}","assets":[{"name":"SHA256SUMS.txt","browser_download_url":"x"},{"name":"{{file}}","browser_download_url":"{{url}}","digest":"{{digest}}"}]}""";
+        $$"""{"tag_name":"{{tag}}","assets":[{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/deathwalker80/sensor-plus/s"},{"name":"SHA256SUMS.txt.sig","browser_download_url":"https://github.com/deathwalker80/sensor-plus/s.sig"},{"name":"{{file}}","browser_download_url":"{{url}}","digest":"{{digest}}"}]}""";
     var now = new Version(0, 1, 0, 0);
     bool Refused(string json)
     {
@@ -351,6 +374,37 @@ string[] cfg =
     Check("update: same or older version, nothing", Updates.Newer(good.Replace("0.2.0", "0.1.0"), now, true) == null && Updates.Newer(good, new Version(0, 3, 0), true) == null);
     Check("update: file from elsewhere, without SHA-256 or missing, refused", Refused(good.Replace(home, "https://example.com/"))
         && Refused(good.Replace("sha256:", "md5:")) && Refused(good.Replace(".msi", ".exe")) && Refused(good.Replace("v0.2.0", "next")));
+
+    Check("update: a release without its signature is refused", Refused(good.Replace("SHA256SUMS.txt.sig", "other")));
+    {
+        // made with ssh-keygen: ecdsa key "a" signs, key "b" is another one
+        string at = Path.Combine(AppContext.BaseDirectory, "signed");
+        byte[] sums = File.ReadAllBytes(Path.Combine(at, "sums.txt"));
+        string by(string f) => File.ReadAllText(Path.Combine(at, f));
+        IReadOnlyList<byte[]> a = ReleaseKey.Keys("# x\nsensor-plus " + by("a.pub")), b = ReleaseKey.Keys("sensor-plus " + by("b.pub"));
+        Check("signature: many of them, all taken", Enumerable.Range(1, 12).All(i => ReleaseKey.Signed(sums, by($"{i}.sig"), a)));
+        Check("signature: of another key, or on another text, refused", !ReleaseKey.Signed(sums, by("1.sig"), b) && !ReleaseKey.Signed([.. sums, 10], by("1.sig"), a) && !ReleaseKey.Signed(sums, by("1.sig"), []));
+        Check("signature: made for something else, refused", !ReleaseKey.Signed(sums, by("other.sig"), a));
+        string whole = by("1.sig");
+        Check("signature: spoiled anywhere, refused and never an error", Enumerable.Range(0, whole.Length).All(i => whole[i] == '\n' || !ReleaseKey.Signed(sums, whole[..i] + (whole[i] == 'A' ? 'B' : 'A') + whole[(i + 1)..], a))
+            && Enumerable.Range(0, whole.Length - 2).All(i => !ReleaseKey.Signed(sums, whole[..i], a)) && !ReleaseKey.Signed(sums, "", a));
+        Check("signature: this program has its key", ReleaseKey.Own.Count > 0);
+        var next = new Update(new Version(0, 2, 0), "", "Sensor-Plus-0.2.0.msi", "", new string('a', 64));
+        Updates.Trust(next, sums, by("1.sig"), a);
+        bool No(Update u, IReadOnlyList<byte[]> keys)
+        {
+            try
+            {
+                Updates.Trust(u, sums, by("1.sig"), keys);
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return true;
+            }
+        }
+        Check("update: only what is in the signed list, by name and SHA-256", No(next, b) && No(next with { File = "Sensor-Plus-0.3.0.msi" }, a) && No(next with { Sha256 = new string('b', 64) }, a));
+    }
 
     // a small server on this PC: the file is kept only if its SHA-256 is the one announced
     byte[] content = new byte[300_000];
@@ -934,6 +988,60 @@ string[] cfg =
 }
 
 {
+    // hardware that gets worse
+    string Line(string id, int level, string time) => $"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-WHEA-Logger'/><EventID>{id}</EventID><Level>{level}</Level><TimeCreated SystemTime='{time}'/></System></Event>";
+    List<Trouble> g = HardwareErrors.Group([Line("17", 3, "2026-12-26T10:00:00Z"), "<broken", Line("17", 3, "2026-12-26T09:00:00Z"), Line("18", 2, "2026-12-26T09:30:00Z"), Line("47", 3, "2026-12-24T09:00:00Z")]);
+    Check("hardware errors: one for each day, part and kind", g.Count == 3 && g[0] is { Code: "whea-pcie", Count: 2, Severe: false } && g[1] is { Code: "whea-cpu", Severe: true } && g[2].Code == "whea-memory");
+    DateTime at = g[0].Time;
+    Check("hardware errors: told once a day, the serious ones always", HardwareErrors.Unseen(g, null, at).Count == 3 && HardwareErrors.Unseen(g, at, at).Count == 0
+        && HardwareErrors.Unseen(g, at.AddHours(-0.7), at) is [{ Severe: true }] && HardwareErrors.Unseen(g, at.AddDays(-1), at).Count == 2);
+
+    string place = Path.Combine(folder, "trend");
+    var trend = new DiskTrend(place);
+    DateTime t0 = DateTime.Now.AddDays(-2);
+    DiskState D(double? life, double? spare, long? damage, string key = "AB") => new("/nvme/x", "Disk", "C:", DiskHealth.Good, null, false, new DiskWear(key, life, spare, damage));
+    int minute = 0;
+    List<Trouble> See(DiskState d) => trend.Look([d], t0.AddMinutes(minute++), true);
+    Check("disks: how they are is not news", See(D(50, 100, 3)).Count + See(D(50, 100, 3)).Count == 0);
+    Check("disks: one odd answer is not either", See(D(0, 0, 900)).Count + See(D(50, 100, 3)).Count + See(D(0, 0, 900)).Count + See(D(50, 100, 3)).Count == 0);
+    Check("disks: more damaged blocks are", See(D(50, 100, 5)).Count == 0 && See(D(50, 100, 5)) is [{ Code: "disk-damage", From: 3, To: 5, Name: "C: Disk" }]);
+    bool quiet = true;
+    for (int i = 6; i < 20; i++)
+    {
+        quiet &= See(D(50, 100, i)).Count == 0;
+    }
+    Check("disks: one that fails by the minute is told once, up to the last number", quiet && trend.Troubles.Count == 1 && trend.Troubles[0].To >= 18);
+    Check("disks: another one of the same model is another disk", See(D(90, 100, 0, "CD")).Count + See(D(90, 100, 0, "CD")).Count == 0);
+    long lines = File.ReadLines(Path.Combine(place, "disks.csv")).Count();
+    for (int i = 0; i < 500; i++)
+    {
+        See(D(90, 100, 0, "CD"));
+    }
+    Check("disks: nothing is written when nothing changes", File.ReadLines(Path.Combine(place, "disks.csv")).Count() == lines);
+    trend = new DiskTrend(place);
+    Check("disks: remembered at the next start", See(D(49, 100, 30)).Count == 0 && See(D(49, 100, 30)).Count == 0 && trend.Troubles is [{ From: 3, To: 30 }]);
+    Check("disks: life and spare, only at the steps", See(D(21, 95, 30)).Count == 0 && See(D(21, 95, 30)) is [{ Code: "disk-spare" }] && See(D(20, 94, 30)).Count == 0 && See(D(20, 94, 30)) is [{ Code: "disk-life", To: 20 }]);
+
+    // the pump
+    var rescue = new Rescue();
+    DateTime now = t0;
+    SensorState F(string id, string name, double? v, SensorKind k = SensorKind.Fan, HardwareClass c = HardwareClass.Motherboard) => new() { Raw = new Reading(id, "X", c, name, k, "", v), Config = new SensorConfig { Low = name.Contains("Pump") ? 500 : null }, Value = v };
+    RescueStep Go(double? pump, double cpu, double fan = 900, bool on = true, bool shut = false) => rescue.Look(new Snapshot([F("/lpc/n/0/fan/5", "Water Pump", pump), F("/lpc/n/0/fan/1", "CPU Fan", fan),
+        F("/amdcpu/0/temperature/2", "Core (Tctl/Tdie)", cpu, SensorKind.Temperature, HardwareClass.Cpu)], now = now.AddSeconds(5), BlockState.Off, BlockState.Off, null, true) { Shut = shut }, on, 90);
+    bool Never(Func<RescueStep> step) => Enumerable.Range(0, 20).All(_ => step() == RescueStep.None);
+    Check("pump: never seen turning, nothing", Never(() => Go(0, 99)));
+    Check("pump: turning and hot, nothing", Never(() => Go(4600, 99)));
+    Check("pump: stopped and cool, nothing", Never(() => Go(0, 70)));
+    Check("pump: every fan at zero is a chip that does not answer", Never(() => Go(0, 99, 0)) && Never(() => Go(0, 99, shut: true)));
+    Check("pump: no reading, or turned off in the settings, nothing", Never(() => Go(null, 99)) && Never(() => Go(0, 99, on: false)));
+    Check("pump: stopped and hot, after ten seconds", Go(0, 91) == RescueStep.None && Go(0, 92) == RescueStep.None && Go(0, 93) == RescueStep.Begin && rescue is { Counting: true, Pump: "Water Pump", Temperature: 93 });
+    Check("pump: begins once, ends when it turns again", Go(0, 95) == RescueStep.None && Go(4600, 95) == RescueStep.End && Go(4600, 95) == RescueStep.None);
+    Check("pump: a no lasts until it turns", Enumerable.Range(0, 3).Select(_ => Go(0, 95)).ToList()[^1] == RescueStep.Begin);
+    rescue.Refuse();
+    Check("pump: refused", !rescue.Counting && Never(() => Go(0, 99)) && Go(4600, 60) == RescueStep.None && Enumerable.Range(0, 3).Select(_ => Go(0, 95)).ToList()[^1] == RescueStep.Begin);
+}
+
+{
     // what the page says about the PC
     static Snapshot Now(IEnumerable<SensorState> sensors, int second, IEnumerable<DiskState>? disks = null) =>
         new(sensors.ToList(), new DateTime(2026, 12, 24, 12, 0, 0).AddSeconds(second), BlockState.Off, BlockState.Off, null, true) { Disks = (disks ?? []).ToList() };
@@ -953,6 +1061,8 @@ string[] cfg =
     SensorState[] Disk(double used, double total) => [One("/d/load/30", HardwareClass.Storage, "Used Space", SensorKind.Load, "%", used, null, "C:"), One("/d/data/32", HardwareClass.Storage, "Total Space", SensorKind.Other, "B", total, null, "C:")];
     Health Full(double used, double total) => watch.Look(Now(Disk(used, total), 90, [new DiskState("/d", "Disk", "C:", DiskHealth.Good, null)]), [], null);
     Check("health: full disks, by the room that is left", Full(93, 8e12).State == HealthLevel.Good && Full(93, 5e11) is { State: HealthLevel.Warning } f && f.Findings[0].Code == "disk-full" && Full(98, 5e11).State == HealthLevel.Alarm);
+    Check("health: what got worse stays for a week", mine.Look(Now([Cpu(60)], 0), [], null, [new Trouble(new DateTime(2026, 12, 23), "disk-damage", "C: Disk", 0, 3), new Trouble(new DateTime(2026, 12, 22), "whea-pcie", "", Count: 4),
+        new Trouble(new DateTime(2026, 12, 1), "whea-cpu", "", Count: 90)]) is { State: HealthLevel.Warning, Findings: [{ Code: "disk-worse", Name: "C: Disk" }, { Code: "hardware-errors", Value: 4 }] });
     Check("health: disks", watch.Look(Now([], 91, [new DiskState("/d", "Disk", null, DiskHealth.Bad, "x"), new DiskState("/e", "Disk", null, DiskHealth.Caution, "x")]), [], null)
         is { State: HealthLevel.Alarm } d && d.Findings[0].Code == "disk-bad" && d.Findings[1].Code == "disk-caution");
 }

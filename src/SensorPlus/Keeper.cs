@@ -22,8 +22,30 @@ internal sealed class Keeper : IDisposable
     public HistoryStore History { get; }
     public FanControl Fans { get; }
 
+    private readonly Rescue _rescue = new();
+    private readonly DiskTrend _disks;
+    private EventLog.Watch? _errors;
+    private int _errorsWritten = 1;
+    private IReadOnlyList<Trouble> _hardware = [];
+    private readonly List<Trouble> _untold = [];
+    private DateTime _minute = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+
+    /// <summary>What got worse in the last month, newest first.</summary>
+    public IReadOnlyList<Trouble> Troubles { get; private set; } = [];
+
+    /// <summary>Something got worse since the user was last told. Never during a game.</summary>
+    public event Action<IReadOnlyList<Trouble>>? Worse;
+
+    /// <summary>The count before turning the PC off begins, or ends (null).</summary>
+    public event Action<Countdown?>? Rescuing;
+
+    public sealed record Countdown(string Pump, double Temperature, DateTime Off, string? Problem);
+
     /// <summary>On the reading thread: alarms begun, ended or still there.</summary>
     public event Action? Alarmed;
+
+    /// <summary>Windows itself is closing the session: the shutdown must go on.</summary>
+    public bool Closing { get; set; }
 
     public string? HistoryProblem { get; private set; }
 
@@ -31,6 +53,7 @@ internal sealed class Keeper : IDisposable
     {
         _engine = engine;
         History = new HistoryStore(folder ?? Path.Combine(Settings.DefaultFolder, "history"));
+        _disks = new DiskTrend(History.Folder);
         Fans = new FanControl(() => new ProcessStartInfo(Environment.ProcessPath!, "--fans"));
         engine.Updated += Look;
     }
@@ -61,6 +84,7 @@ internal sealed class Keeper : IDisposable
                 .ToDictionary(f => f.Key, f => (f.Value.Source!, FanCurve.Clean(f.Value.Points)), StringComparer.OrdinalIgnoreCase) : []));
         // the fans first: nothing that goes wrong with files or windows may hold them back
         Fans.Update(s.Sensors, fans, interval);
+        Guard(s);
         IReadOnlyList<AlarmEvent> events;
         bool active;
         lock (_lock)
@@ -85,6 +109,11 @@ internal sealed class Keeper : IDisposable
         {
             HistoryProblem = e.Message;
         }
+        if (DateTime.UtcNow >= _minute)
+        {
+            _minute = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+            Compare(s, days > 0);
+        }
         if (days > 0 && !s.Playing && DateTime.UtcNow >= _learn)
         {
             _learn = DateTime.UtcNow + TimeSpan.FromHours(6);
@@ -98,6 +127,83 @@ internal sealed class Keeper : IDisposable
         if (events.Count > 0)
         {
             Alarmed?.Invoke();
+        }
+    }
+
+    private void Guard(Snapshot s)
+    {
+        (bool on, int at) = _engine.Ask(x => (x.Rescue, x.RescueAt));
+        RescueStep step;
+        Countdown? count = null;
+        lock (_rescue)
+        {
+            step = _rescue.Look(s, on, at);
+            if (step == RescueStep.Begin)
+            {
+                string? problem = Power.Off(Rescue.Count, L.T($"Sensor Plus: {_rescue.Pump} ferma, CPU a {_rescue.Temperature:0} gradi. Il PC si spegne.",
+                    $"Sensor Plus: {_rescue.Pump} has stopped, CPU at {_rescue.Temperature:0} degrees. The PC turns off."));
+                if (OperatingSystem.IsWindows())
+                {
+                    MessageBeep(0x10);
+                }
+                count = new Countdown(_rescue.Pump, _rescue.Temperature, DateTime.Now.AddSeconds(Rescue.Count), problem);
+            }
+            else if (step == RescueStep.End)
+            {
+                Power.Cancel();
+            }
+        }
+        if (step != RescueStep.None)
+        {
+            Rescuing?.Invoke(count);
+        }
+    }
+
+    /// <summary>For the preview tool.</summary>
+    internal void Pretend(IReadOnlyList<Trouble> troubles) => Troubles = troubles;
+
+    /// <summary>The user wants the PC on.</summary>
+    public string? StopRescue()
+    {
+        lock (_rescue)
+        {
+            _rescue.Refuse();
+            return Power.Cancel();
+        }
+    }
+
+    /// <summary>Once a minute: numbers already read, and the log of Windows only if it has something new.</summary>
+    private void Compare(Snapshot s, bool write)
+    {
+        try
+        {
+            _untold.AddRange(_disks.Look(s.Disks, s.Time, write));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            HistoryProblem = e.Message;
+        }
+        if (OperatingSystem.IsWindows() && Interlocked.Exchange(ref _errorsWritten, 0) == 1)
+        {
+            _errors ??= new EventLog.Watch(HardwareErrors.Query, () => Interlocked.Exchange(ref _errorsWritten, 1));
+            _hardware = HardwareErrors.Group(EventLog.Read(HardwareErrors.LastMonth));
+        }
+        Troubles = [.. _hardware.Concat(_disks.Troubles).Where(t => t.Time > s.Time.AddDays(-30)).OrderByDescending(t => t.Time)];
+        if (s.Playing)
+        {
+            return;
+        }
+        DateTime? seen = _engine.Ask(x => x.TroublesSeen);
+        List<Trouble> news = HardwareErrors.Unseen(_hardware, seen, s.Time);
+        if (news.Count > 0)
+        {
+            _engine.Change(x => x.TroublesSeen = news.Max(t => t.Time));
+        }
+        news.AddRange(_untold);
+        _untold.Clear();
+        if (news.Count > 0)
+        {
+            Worse?.Invoke(news);
         }
     }
 
@@ -122,6 +228,14 @@ internal sealed class Keeper : IDisposable
     public void Dispose()
     {
         _engine.Updated -= Look;
+        _errors?.Dispose();
+        lock (_rescue)
+        {
+            if (_rescue.Counting && !Environment.HasShutdownStarted && !Closing)
+            {
+                Power.Cancel();
+            }
+        }
         Fans.Dispose();
         try
         {

@@ -44,6 +44,8 @@ function reason(f) {
     case "disk-hot": return L(`Disco molto caldo, ${f.name}: ${v}`, `Disk very hot, ${f.name}: ${v}`);
     case "disk-bad": return L(`Disco in cattivo stato, ${f.name}: salva subito i dati`, `Disk in bad health, ${f.name}: save its data now`);
     case "disk-caution": return L(`Disco da tenere d'occhio, ${f.name}`, `Disk to keep an eye on, ${f.name}`);
+    case "disk-worse": return L(`Disco peggiorato negli ultimi 7 giorni, ${f.name}`, `Disk got worse in the last 7 days, ${f.name}`);
+    case "hardware-errors": return L(`Errori hardware segnalati da Windows negli ultimi 7 giorni: ${f.value}`, `Hardware errors told by Windows in the last 7 days: ${f.value}`);
     case "disk-full": return L(`Disco quasi pieno, ${f.name}: ${v}`, `Disk almost full, ${f.name}: ${v}`);
     case "memory-full": return L(`Memoria quasi piena: ${v}`, `Memory almost full: ${v}`);
     case "no-driver": return L("Manca il driver PawnIO: temperature e ventole non si leggono tutte", "The PawnIO driver is missing: not all temperatures and fans can be read");

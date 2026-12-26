@@ -78,7 +78,7 @@ public sealed class Updater
             Tell(Found == null && asked ? L.T("Hai già l'ultima versione.", "You already have the latest version.") : "", false);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or FormatException
-            or FileNotFoundException or KeyNotFoundException or InvalidOperationException)
+            or FileNotFoundException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
         {
             Tell(asked ? L.T("Controllo non riuscito: ", "Check failed: ") + e.Message : "", asked);
         }

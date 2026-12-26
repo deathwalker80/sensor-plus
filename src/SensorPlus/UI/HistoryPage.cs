@@ -72,7 +72,7 @@ internal sealed class HistoryPage : IPage
         chart.Children.Add(_outcome.At(0, 3));
 
         var alarms = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8 };
-        alarms.Children.Add(Look.Text(L.T("Ultimi allarmi", "Last alarms"), "h2"));
+        alarms.Children.Add(Look.Text(L.T("Ultimi allarmi e problemi", "Last alarms and problems"), "h2"));
         alarms.Children.Add(new ScrollViewer { Content = _alarms, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }.At(0, 1));
 
         var right = new Grid { RowDefinitions = new RowDefinitions("*,150"), RowSpacing = 12 };
@@ -213,16 +213,18 @@ internal sealed class HistoryPage : IPage
                 : L.T("Ancora niente in questo periodo: Sensor Plus scrive una riga al minuto mentre è aperto, anche ridotto vicino all'orologio.",
                     "Nothing yet in this period: Sensor Plus writes a line a minute while it is open, near the clock too."));
             _alarms.Children.Clear();
-            foreach (AlarmEvent e in r.alarms)
+            IReadOnlyList<Trouble> troubles = _window.Keeper.Troubles;
+            foreach ((DateTime time, string text, IBrush colour) in r.alarms
+                .Select(e => (e.Time, e.Begins ? AlarmWindow.Sentence(e) : L.T($"{e.Name}: rientrato", $"{e.Name}: back to normal"), e.Begins ? Look.Bad : Look.Good))
+                .Concat(troubles.Select(t => (t.Time, TroubleWindow.Sentence(t), t.Severe ? Look.Bad : Look.Warn))).OrderByDescending(x => x.Time))
             {
-                string when = e.Time.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture);
-                TextBlock t = Look.Text(when + "   " + (e.Begins ? AlarmWindow.Sentence(e) : L.T($"{e.Name}: rientrato", $"{e.Name}: back to normal")), null, true);
-                t.Foreground = e.Begins ? Look.Bad : Look.Good;
+                TextBlock t = Look.Text(time.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture) + "   " + text, null, true);
+                t.Foreground = colour;
                 _alarms.Children.Add(t);
             }
-            if (r.alarms.Count == 0)
+            if (r.alarms.Count + troubles.Count == 0)
             {
-                _alarms.Children.Add(Look.Text(L.T("Nessun allarme.", "No alarm."), "dim"));
+                _alarms.Children.Add(Look.Text(L.T("Nessun allarme e nessun problema.", "No alarm and no problem."), "dim"));
             }
         }
         if (AtOnce)

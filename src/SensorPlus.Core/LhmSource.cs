@@ -313,7 +313,29 @@ public sealed class LhmSource(bool ramModules, string? diary = null) : ISensorSo
             _ => DiskHealth.Unknown,
         };
         return new DiskState(id, h.Name, drive, health, string.IsNullOrWhiteSpace(storage?.HealthStatusReason) ? null : storage.HealthStatusReason,
-            h.Identifier.ToString().StartsWith("/usb/", StringComparison.OrdinalIgnoreCase));
+            h.Identifier.ToString().StartsWith("/usb/", StringComparison.OrdinalIgnoreCase), storage == null ? null : Wear(storage));
+    }
+
+    private static DiskWear Wear(DiskInfoToolkit.Devices.StorageDevice d)
+    {
+        long? damage = null;
+        double? spare = null;
+        foreach (SmartAttributeEntry a in d.SmartAttributes ?? [])
+        {
+            switch (a.AttributeKey)
+            {
+                case "ReallocatedSectorsCount" or "ReallocatedNANDBlocks" or "PendingSectorCount" or "UncorrectableSectorCount" or "OfflineUncorrectableErrors"
+                    or "MediaAndDataIntegrityErrors":
+                    // some makers keep something else in the upper bytes
+                    damage = (damage ?? 0) + (long)(a.RawValue & uint.MaxValue);
+                    break;
+                case "AvailableSpare":
+                    spare = a.RawValue is <= 100 ? a.RawValue : null;
+                    break;
+            }
+        }
+        string key = string.IsNullOrWhiteSpace(d.SerialNumber) ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(d.SerialNumber)), 0, 4);
+        return new DiskWear(key, d.Health is >= 0 and <= 100 ? d.Health : null, spare, damage);
     }
 
     private static void Collect(Part p, IHardware h, string? diskId)

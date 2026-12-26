@@ -6,7 +6,7 @@ SpeedFan keep working: Sensor Plus publishes the same shared memory. By DeathWal
 It also has a dashboard of its own, for the desktop or for a small screen of any size, with an editor, and a web page that shows the
 health of the PC to the browsers of the local network.
 
-**Status: 0.1.8. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
+**Status: 0.1.9. The sensors were tried on one PC** (Ryzen 9 9900X, RTX 4090, ROG Crosshair X870E Hero). There it
 reads CPU, motherboard, graphics cards and disks, a SpeedFan skin (SysDash) shows its data and the plugin works in Rainmeter.
 Voltages have not been compared with another program yet. Fan control is off until you turn it on, and has not been tried on
 a real motherboard yet. The dashboard and the setup of Rainmeter were tried on a test Windows with one screen; the comparison with
@@ -145,7 +145,14 @@ Never below 25%. Other programs that drive the fans must be closed.
 - A disk is recognised by its model, not by its Windows number, so plugging in another disk does not mix names up.
 - RAM modules, USB controllers, network cards and power supplies are not read. RAM modules can be turned on in Settings.
 - Once a day it asks GitHub if there is a newer version. Nothing is installed until you press "Update", and the file is
-  checked against the SHA-256 GitHub gives for it. The check can be turned off in Settings.
+  checked against the SHA-256 GitHub gives for it. The list of the SHA-256 is signed with a key that is not on GitHub: a release without
+  that signature is not offered. By hand: `ssh-keygen -Y verify -f allowed_signers -I sensor-plus -n sensor-plus-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt`.
+  The check can be turned off in Settings.
+- Once a minute each disk is compared with how it was: damaged blocks, spare, life left. `history\disks.csv` gets a line only when one of them changes.
+- Hardware errors written by Windows (WHEA) are shown in the History page and told in the corner. Windows calls the program when there is one: nothing is
+  asked in the meantime.
+- Settings can turn the PC off when the pump of the liquid cooling stops and the processor heats up. It is off until you turn it on, counts 60
+  seconds with a button to stop it, and then closes every program, saved or not. It has not been tried with a real pump that stops.
 - Settings: `%LOCALAPPDATA%\Sensor-Plus\settings.json`. The hardware report saved from Settings holds serial numbers: do
   not publish it.
 

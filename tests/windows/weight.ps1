@@ -1,5 +1,5 @@
 # How much of the processor the program takes, beside the last public version; and what it does while a full-screen program runs.
-param([string]$Packages, [string]$Tests, [string]$Shots, [string]$Before = "0.1.1")
+param([string]$Packages, [string]$Tests, [string]$Shots, [string]$Before = "0.1.8")
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @"

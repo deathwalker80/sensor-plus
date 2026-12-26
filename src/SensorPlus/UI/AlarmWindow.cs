@@ -6,9 +6,9 @@ using SensorPlus.Core;
 namespace SensorPlus.UI;
 
 /// <summary>Small window in the corner, over the others but without taking the keyboard from who is writing or playing.</summary>
-internal sealed class AlarmWindow : Window
+internal class CornerWindow : Window
 {
-    private AlarmWindow()
+    protected CornerWindow()
     {
         Title = "Sensor Plus";
         SystemDecorations = SystemDecorations.None;
@@ -23,6 +23,35 @@ internal sealed class AlarmWindow : Window
         SizeChanged += (_, _) => Corner();
     }
 
+    private void Corner()
+    {
+        if (Screens.Primary is { } s)
+        {
+            Position = new PixelPoint(
+                s.WorkingArea.Right - (int)((Bounds.Width + 16) * s.Scaling),
+                s.WorkingArea.Bottom - (int)((Bounds.Height + 16) * s.Scaling));
+        }
+    }
+
+    protected static Border Frame(IBrush colour, string title, Control middle, params Control[] buttons)
+    {
+        TextBlock head = Look.Text(title, "h2");
+        head.Foreground = colour;
+        return new Border
+        {
+            Background = Look.Panel,
+            BorderBrush = colour,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(16, 14),
+            Child = Look.Column(10, head, middle, Look.Buttons(buttons)),
+        };
+    }
+}
+
+/// <summary>The alarms there are now.</summary>
+internal sealed class AlarmWindow : CornerWindow
+{
     /// <summary>Opens, refreshes or closes the window, by the alarms there are now.</summary>
     public static AlarmWindow? Tell(AlarmWindow? open, Keeper keeper, Engine engine, MainWindow main)
     {
@@ -62,8 +91,6 @@ internal sealed class AlarmWindow : Window
 
     internal static Border Body(IReadOnlyList<AlarmEvent> active, Action close, Action show, Action quiet)
     {
-        TextBlock title = Look.Text(L.T("Allarme", "Alarm"), "h2");
-        title.Foreground = Look.Bad;
         StackPanel list = Look.Column(4);
         foreach (AlarmEvent e in active.Take(4))
         {
@@ -73,27 +100,9 @@ internal sealed class AlarmWindow : Window
         {
             list.Children.Add(Look.Text(L.T($"e altri {active.Count - 4}", $"and {active.Count - 4} more"), "dim"));
         }
-        return new Border
-        {
-            Background = Look.Panel,
-            BorderBrush = Look.Bad,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(16, 14),
-            Child = Look.Column(10, title, list, Look.Buttons(
-                Look.Button(L.T("Mostra", "Show"), show, "primary"),
-                Look.Button(L.T("Silenzia per un'ora", "Quiet for an hour"), quiet),
-                Look.Button(L.T("Chiudi", "Close"), close))),
-        };
-    }
-
-    private void Corner()
-    {
-        if (Screens.Primary is { } s)
-        {
-            Position = new PixelPoint(
-                s.WorkingArea.Right - (int)((Bounds.Width + 16) * s.Scaling),
-                s.WorkingArea.Bottom - (int)((Bounds.Height + 16) * s.Scaling));
-        }
+        return Frame(Look.Bad, L.T("Allarme", "Alarm"), list,
+            Look.Button(L.T("Mostra", "Show"), show, "primary"),
+            Look.Button(L.T("Silenzia per un'ora", "Quiet for an hour"), quiet),
+            Look.Button(L.T("Chiudi", "Close"), close));
     }
 }

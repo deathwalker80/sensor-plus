@@ -3,6 +3,7 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../allowed_signers" LogicalName="allowed_signers" />
     <EmbeddedResource Include="Web/*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>

@@ -7,5 +7,6 @@
     <ProjectReference Include="../../src/SensorPlus.Board/SensorPlus.Board.csproj" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
     <Compile Include="../../tools/Shots/DemoSource.cs" />
+    <None Include="signed/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" LinkBase="signed" />
   </ItemGroup>
 </Project>

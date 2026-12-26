@@ -1,0 +1,2 @@
+# Public keys that sign the releases: ssh-keygen -Y verify -f allowed_signers -I sensor-plus -n sensor-plus-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt
+sensor-plus ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBOZjNGXKWvbdoxd+eTK2JnAOrZkbx4Cd5Gl1L4Azw8+yv63fIJighjzFtJCRM1onu4DkLku9clzRkzat3yZQ034= sensor-plus

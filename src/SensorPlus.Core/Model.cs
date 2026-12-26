@@ -44,7 +44,7 @@ public sealed record Reading(
 
 /// <summary>What a disk says about its own state. Drive: its letters ("C:", "D: E:"), null when it has none.
 /// Usb: behind an adapter, that may not pass on temperature and health.</summary>
-public sealed record DiskState(string Id, string Model, string? Drive, DiskHealth Health, string? Reason, bool Usb = false);
+public sealed record DiskState(string Id, string Model, string? Drive, DiskHealth Health, string? Reason, bool Usb = false, DiskWear? Wear = null);
 
 public enum DiskHealth
 {

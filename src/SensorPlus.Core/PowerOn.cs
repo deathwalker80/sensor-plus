@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -38,7 +37,7 @@ public static class PowerOn
     }
 
     /// <summary>The last start written by Windows, null when there is none.</summary>
-    public static DateTime? Written() => Last(Events());
+    public static DateTime? Written() => Last(EventLog.Read(Query));
 
     /// <summary>The counter is never too short: a line older than it, or of tomorrow, is not about this start.</summary>
     public static TimeSpan Pick(DateTime? on, DateTime now, TimeSpan counter) => on is { } t && t <= now && now - t < counter ? now - t : counter;
@@ -81,58 +80,4 @@ public static class PowerOn
 
     private static DateTime? Time(string? s) =>
         DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime t) ? t : null;
-
-    private static IEnumerable<string> Events()
-    {
-        const int channel = 1, newestFirst = 0x200, asXml = 1;
-        IntPtr all = EvtQuery(IntPtr.Zero, "System", Query, channel | newestFirst);
-        if (all == IntPtr.Zero)
-        {
-            yield break;
-        }
-        try
-        {
-            var one = new IntPtr[1];
-            while (EvtNext(all, 1, one, 1000, 0, out int got) && got == 1)
-            {
-                string? xml = null;
-                try
-                {
-                    EvtRender(IntPtr.Zero, one[0], asXml, 0, null, out int bytes, out _);
-                    var text = new char[bytes / 2 + 1];
-                    if (bytes > 0 && EvtRender(IntPtr.Zero, one[0], asXml, text.Length * 2, text, out _, out _))
-                    {
-                        xml = new string(text).TrimEnd('\0');
-                    }
-                }
-                finally
-                {
-                    EvtClose(one[0]);
-                }
-                if (xml != null)
-                {
-                    yield return xml;
-                }
-            }
-        }
-        finally
-        {
-            EvtClose(all);
-        }
-    }
-
-    [DllImport("wevtapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr EvtQuery(IntPtr session, string path, string query, int flags);
-
-    [DllImport("wevtapi.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EvtNext(IntPtr set, int size, [Out] IntPtr[] events, int timeout, int flags, out int returned);
-
-    [DllImport("wevtapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EvtRender(IntPtr context, IntPtr fragment, int flags, int size, [Out] char[]? buffer, out int used, out int properties);
-
-    [DllImport("wevtapi.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EvtClose(IntPtr handle);
 }

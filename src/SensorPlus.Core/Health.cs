@@ -44,7 +44,7 @@ public sealed class HealthWatch
 
     private readonly Dictionary<string, DateTime> _since = [];
 
-    public Health Look(Snapshot s, IReadOnlyList<AlarmEvent> alarms, HealthMemory? memory)
+    public Health Look(Snapshot s, IReadOnlyList<AlarmEvent> alarms, HealthMemory? memory, IReadOnlyList<Trouble>? troubles = null)
     {
         var findings = new List<Finding>();
         var seen = new HashSet<string>();
@@ -110,6 +110,15 @@ public sealed class HealthWatch
                 findings.Add(new Finding("disk-full", u >= 97 ? HealthLevel.Alarm : HealthLevel.Warning, name, u, "%", 90));
             }
             disks.Add(new HealthDisk(d.Model, d.Drive, t?.Value, d.Health, d.Reason, used, total, Sensor("Life")?.Value, d.Usb));
+        }
+        List<Trouble> week = (troubles ?? []).Where(t => t.Time > s.Time.AddDays(-7)).ToList();
+        foreach (string disk in week.Where(t => t.OfDisk).Select(t => t.Name).Distinct())
+        {
+            findings.Add(new Finding("disk-worse", HealthLevel.Warning, disk));
+        }
+        if (week.Where(t => !t.OfDisk).Sum(t => t.Count) is > 0 and var errors)
+        {
+            findings.Add(new Finding("hardware-errors", HealthLevel.Warning, "WHEA", errors));
         }
         if (memory != null && Steadily("memory", memory.Percent >= 95))
         {

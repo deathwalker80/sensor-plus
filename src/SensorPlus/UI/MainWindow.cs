@@ -109,7 +109,7 @@ public sealed class MainWindow : Window
         return _pages[page] ??= page switch
         {
             0 => new SensorsPage(this, _settings),
-            1 => new DisksPage(),
+            1 => new DisksPage(this),
             2 => new HistoryPage(this),
             3 => new FansPage(this),
             4 => new RainmeterPage(this, _settings),

@@ -34,6 +34,9 @@ public sealed class App : Application
         var window = new MainWindow(engine, settings, updater, keeper);
         AlarmWindow? alarm = null;
         keeper.Alarmed += () => Dispatcher.UIThread.Post(() => alarm = AlarmWindow.Tell(alarm, keeper, engine, window));
+        keeper.Worse += news => Dispatcher.UIThread.Post(() => TroubleWindow.Tell(news, window));
+        RescueWindow? rescue = null;
+        keeper.Rescuing += count => Dispatcher.UIThread.Post(() => rescue = RescueWindow.Tell(rescue, count, keeper));
         var tray = new Tray(window, () => Quit(desktop, window, engine));
         tray.Selected = () => settings.TraySensor;
         window.Tray = tray;
@@ -46,7 +49,7 @@ public sealed class App : Application
         {
             panel.Show(board);
         }
-        var web = new WebLink(engine, new WebMonitor(engine, keeper.History, () => keeper.Active, AppInfo.Version));
+        var web = new WebLink(engine, new WebMonitor(engine, keeper.History, () => keeper.Active, AppInfo.Version) { Troubles = () => keeper.Troubles });
         window.Web = web;
         var games = new Games(engine);
         window.Games = games;
@@ -106,7 +109,8 @@ public sealed class App : Application
                 Pieces.Renew(engine, s.Sensors);
             }
         });
-        desktop.ShutdownRequested += (_, _) => window.AllowClose = true;
+        // asked by Windows, not by Quit: the session is ending
+        desktop.ShutdownRequested += (_, _) => window.AllowClose = keeper.Closing = true;
         desktop.Exit += (_, _) =>
         {
             games.Dispose();

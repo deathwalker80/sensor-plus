@@ -68,6 +68,9 @@ public sealed class WebMonitor : IDisposable
     /// <summary>Changed by the preview tool only.</summary>
     public string Pc { get; init; } = Environment.MachineName;
     public string Windows { get; init; } = Name();
+    /// <summary>What got worse in the last month.</summary>
+    public Func<IReadOnlyList<Trouble>> Troubles { get; init; } = () => [];
+
     public Func<HealthMemory?> Memory { get; init; } = HealthWatch.Memory;
     public Func<TimeSpan> On { get; init; } = PowerOn.Since;
 
@@ -154,7 +157,7 @@ public sealed class WebMonitor : IDisposable
         (_listener, _told) = (null, null);
     }
 
-    private void Look(Snapshot s) => _told = new Told(s, _watch.Look(s, _alarms(), Memory()));
+    private void Look(Snapshot s) => _told = new Told(s, _watch.Look(s, _alarms(), Memory(), Troubles()));
 
     private async Task Serve(HttpListener l)
     {

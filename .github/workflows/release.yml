@@ -1,7 +1,7 @@
 name: Build and attach the files to a release
 
 # Started by hand. Builds the MSI and the zip from the commit it is started on, tries them on Windows, attaches them to the
-# release with that tag (draft or published) with their SHA-256, and publishes it if asked.
+# release with that tag, a draft, with their SHA-256. Then the list is signed on the PC of the author, and publish.yml publishes the release.
 
 on:
   workflow_dispatch:
@@ -9,10 +9,6 @@ on:
       tag:
         description: "Release tag (e.g. v0.1.0)"
         required: true
-      publish:
-        description: "Publish the release after attaching the files"
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -37,5 +33,5 @@ jobs:
         run: test -f "packages/Sensor-Plus-${TAG#v}.msi" && test -f "packages/Sensor-Plus-${TAG#v}.zip"
       - run: cd packages && sha256sum Sensor-Plus-* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - run: gh release upload "$TAG" packages/* --clobber
-      - if: ${{ inputs.publish }}
-        run: gh release edit "$TAG" --draft=false --latest
+      - name: Published only once signed
+        run: test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true

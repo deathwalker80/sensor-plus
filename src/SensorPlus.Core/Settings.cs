@@ -67,6 +67,13 @@ public sealed class Settings
     public bool AlarmWindow { get; set; } = true;
     public bool AlarmSound { get; set; } = true;
 
+    /// <summary>Turns the PC off when the pump stops and the processor goes over RescueAt. Off unless asked.</summary>
+    public bool Rescue { get; set; }
+    public int RescueAt { get; set; } = 90;
+
+    /// <summary>The last error of the hardware the user was told about.</summary>
+    public DateTime? TroublesSeen { get; set; }
+
     /// <summary>One line a minute for each sensor worth it, kept for this many days. 0: nothing is written.</summary>
     public int HistoryDays { get; set; } = 30;
 

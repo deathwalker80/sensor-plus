@@ -284,6 +284,35 @@ foreach ((string name, int w, int h) in screens)
         Turn(30);
         Shot("b-accuracy");
         aida = null;
+        foreach ((string what, Control body) in new (string, Control)[]
+        {
+            ("worse", TroubleWindow.Body([new Trouble(DateTime.Now, "disk-damage", "H: CT2000BX500SSD1", 0, 12), new Trouble(DateTime.Now, "whea-pcie", "", Count: 37)], () => { }, () => { })),
+            ("whea", TroubleWindow.Body([new Trouble(DateTime.Now, "whea-cpu", "", Severe: true)], () => { }, () => { })),
+            ("rescue", RescueWindow.Body(new Keeper.Countdown("AIO Pump", 93, DateTime.Now, null), Look.Text(RescueWindow.Seconds(TimeSpan.FromSeconds(47))), () => { })),
+            ("rescue-refused", RescueWindow.Body(new Keeper.Countdown("AIO Pump", 93, DateTime.Now, "Access denied. (5)"), Look.Text(""), () => { })),
+        })
+        {
+            var corner = new Window { Width = 400, SizeToContent = SizeToContent.Height, Content = body };
+            corner.Show();
+            Dispatcher.UIThread.RunJobs();
+            if (name == screens[0].name)
+            {
+                corner.CaptureRenderedFrame()!.Save(Path.Combine(dir, $"{(english ? "en" : "it")}-{what}.png"));
+            }
+            foreach (string t in Cut(corner))
+            {
+                Console.WriteLine(what + ": " + t);
+                cut++;
+            }
+            corner.Close();
+        }
+        keeper.Pretend([new Trouble(DateTime.Now.AddHours(-3), "disk-damage", "H: CT2000BX500SSD1", 0, 12), new Trouble(DateTime.Now.AddDays(-1), "whea-pcie", "", Count: 37), new Trouble(DateTime.Now.AddDays(-2), "whea-cpu", "", Severe: true)]);
+        window.Go(1);
+        Shot("d-disks-worse");
+        window.Go(2);
+        ((HistoryPage)Page(2)).Range(24);
+        Turn(1);
+        Shot("d-history-problems");
         var alarmOnly = new Window { Width = 400, SizeToContent = SizeToContent.Height, Content = AlarmWindow.Body(
             [new AlarmEvent(DateTime.Now, true, "x", "AIO Pump", SensorKind.Fan, "RPM", 0, 500, true)], () => { }, () => { }, () => { }) };
         alarmOnly.Show();
