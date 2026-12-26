@@ -1,0 +1,23 @@
+name: Try signing
+on: { push: { branches: [try-signing] } }
+jobs:
+  t:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          echo @echo una password lunga> %TEMP%\ask.cmd
+          set SSH_ASKPASS=%TEMP%\ask.cmd
+          set SSH_ASKPASS_REQUIRE=force
+          set DISPLAY=x
+          call kit\1-crea-la-chiave.cmd < nul
+          echo ---- again
+          call kit\1-crea-la-chiave.cmd < nul
+          icacls kit\chiave-sensor-plus
+          call kit\2-firma.cmd < nul
+          copy kit\chiave-sensor-plus kit\copia
+          C:\Windows\System32\OpenSSH\ssh-keygen.exe -y -f kit\copia
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        with: { name: signed, path: kit }
